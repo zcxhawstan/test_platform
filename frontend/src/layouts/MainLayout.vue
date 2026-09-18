@@ -65,6 +65,10 @@
             <el-icon><ElIcons.DocumentCopy /></el-icon>
             <span>执行历史</span>
           </el-menu-item>
+          <el-menu-item index="/automation/webhooks">
+            <el-icon><ElIcons.Link /></el-icon>
+            <span>Webhook配置</span>
+          </el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>

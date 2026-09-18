@@ -156,3 +156,44 @@ export const previewReport = (id) => {
     method: 'get'
   })
 }
+
+// Webhook配置相关API（CI集成）
+export const getWebhookConfigList = (params) => {
+  return request({
+    url: '/api/automation/webhook-configs/',
+    method: 'get',
+    params
+  })
+}
+
+export const createWebhookConfig = (data) => {
+  return request({
+    url: '/api/automation/webhook-configs/',
+    method: 'post',
+    data
+  })
+}
+
+export const updateWebhookConfig = (id, data) => {
+  return request({
+    url: `/api/automation/webhook-configs/${id}/`,
+    method: 'patch',
+    data
+  })
+}
+
+export const deleteWebhookConfig = (id) => {
+  return request({
+    url: `/api/automation/webhook-configs/${id}/`,
+    method: 'delete'
+  })
+}
+
+// Webhook投递记录相关API
+export const getWebhookDeliveryList = (params) => {
+  return request({
+    url: '/api/automation/webhook-deliveries/',
+    method: 'get',
+    params
+  })
+}

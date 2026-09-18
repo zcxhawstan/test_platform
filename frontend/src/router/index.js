@@ -78,6 +78,12 @@ const routes = [
         name: 'AutomationExecutions',
         component: () => import('@/views/AutomationExecutions.vue'),
         meta: { title: '执行历史' }
+      },
+      {
+        path: 'automation/webhooks',
+        name: 'AutomationWebhooks',
+        component: () => import('@/views/AutomationWebhooks.vue'),
+        meta: { title: 'Webhook配置' }
       }
     ]
   }
