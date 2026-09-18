@@ -39,6 +39,65 @@ def github_pr_payload(action='opened', sha='pr_head_sha', number=42):
     }
 
 
+class GiteaWebhookTest(TestCase):
+    """Gitea webhook：与GitHub同源（X-Gitea-Event + X-Hub-Signature-256 HMAC）"""
+
+    def setUp(self):
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='gitea-admin', password='x123456', email='g@b.c', role='admin')
+        self.task = AutomationTask.objects.create(
+            name='Gitea冒烟', script_source='git', script_path='tests/',
+            git_repo='https://gitea.local/team/repo.git', git_branch='main',
+            created_by=self.admin)
+        self.config = WebhookConfig.objects.create(
+            name='Gitea仓', repo_url='https://gitea.local/team/repo.git',
+            platform='gitea', secret=SECRET, branch_filter='main')
+        self.config.tasks.add(self.task)
+
+    def _post_gitea(self, payload, event='push', sign=True):
+        body = json.dumps(payload).encode()
+        headers = {'X-Gitea-Event': event}
+        if sign:
+            headers['X-Hub-Signature-256'] = 'sha256=' + hmac.new(
+                SECRET.encode(), body, hashlib.sha256).hexdigest()
+        return self.client.post('/api/automation/webhooks/git/',
+                                data=body, content_type='application/json',
+                                **{f'HTTP_{k.upper().replace("-", "_")}': v for k, v in headers.items()})
+
+    def test_gitea_push_triggers(self):
+        payload = {
+            'ref': 'refs/heads/main', 'after': 'gitea-sha-1',
+            'repository': {'clone_url': 'https://gitea.local/team/repo.git'},
+        }
+        resp = self._post_gitea(payload)
+        assert resp.status_code == 200
+        assert resp.json()['status'] == 'accepted'
+        execution = ExecutionHistory.objects.filter(task=self.task).order_by('-id').first()
+        assert execution.trigger_source == 'webhook'
+        assert execution.commit_sha == 'gitea-sha-1'
+
+    def test_gitea_invalid_signature(self):
+        # 带repository使repo匹配成功，走到签名验证段
+        payload = {'ref': 'refs/heads/main', 'after': 'x',
+                   'repository': {'clone_url': 'https://gitea.local/team/repo.git'}}
+        resp = self._post_gitea(payload, sign=False)
+        assert resp.status_code == 401
+
+    def test_gitea_pr_triggers(self):
+        payload = {
+            'action': 'opened', 'number': 7,
+            'pull_request': {'head': {'sha': 'pr-head-sha'}},
+            'repository': {'clone_url': 'https://gitea.local/team/repo.git',
+                           'default_branch': 'main'},
+        }
+        resp = self._post_gitea(payload, event='pull_request')
+        assert resp.status_code == 200
+        execution = ExecutionHistory.objects.filter(task=self.task).order_by('-id').first()
+        assert execution.pr_number == 7
+        assert execution.commit_sha == 'pr-head-sha'
+
+
 class SignatureTest(TestCase):
     """签名验证单元测试"""
 

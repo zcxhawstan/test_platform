@@ -149,6 +149,7 @@ class WebhookConfig(models.Model):
     """Git仓库webhook配置：接收代码事件自动触发冒烟任务"""
     PLATFORM_CHOICES = (
         ('github', 'GitHub'),
+        ('gitea', 'Gitea'),
         ('gitlab', 'GitLab'),
         ('gitee', 'Gitee'),
     )

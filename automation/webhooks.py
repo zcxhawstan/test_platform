@@ -87,6 +87,35 @@ def _parse_gitlab_event(payload, headers):
     return None
 
 
+def _parse_gitea_event(payload, headers):
+    """解析Gitea push/PR事件
+
+    Gitea的webhook格式与GitHub高度相似（同源），差异：
+    - 事件头为 X-Gitea-Event（取值 push / pull_request）
+    - 签名头与GitHub相同（X-Hub-Signature-256，HMAC-SHA256）
+    - repository字段为 clone_url/html_url，PR事件结构基本一致
+    """
+    event = headers.get('X-Gitea-Event', '')
+    if event == 'push':
+        ref = payload.get('ref', '')
+        branch = ref.replace('refs/heads/', '') if ref.startswith('refs/heads/') else ref
+        # Gitea push带 commits 数组与 after 字段（与GitHub一致）
+        sha = payload.get('after') or (payload.get('commits') or [{}])[-1].get('id')
+        return ('push', branch, sha, None,
+                payload.get('repository', {}).get('clone_url')
+                or payload.get('repository', {}).get('html_url'))
+    if event == 'pull_request':
+        action = payload.get('action')
+        if action not in ('opened', 'synchronize', 'reopened'):
+            return None
+        pr = payload.get('pull_request', {})
+        return ('pull_request', payload.get('repository', {}).get('default_branch', 'main'),
+                pr.get('head', {}).get('sha'), payload.get('number'),
+                payload.get('repository', {}).get('clone_url')
+                or payload.get('repository', {}).get('html_url'))
+    return None
+
+
 def _parse_gitee_event(payload, headers):
     """解析Gitee push/PR事件"""
     if 'hook_name' in payload or 'push' in payload:
@@ -115,7 +144,9 @@ def git_webhook(request):
 
     # 平台识别（headers 大小写不敏感由 django 处理）
     platform = None
-    if 'X-Hub-Signature-256' in request.headers or 'X-GitHub-Event' in request.headers:
+    if 'X-Gitea-Event' in request.headers:
+        platform = 'gitea'
+    elif 'X-Hub-Signature-256' in request.headers or 'X-GitHub-Event' in request.headers:
         platform = 'github'
     elif 'X-Gitlab-Token' in request.headers or 'X-Gitlab-Event' in request.headers:
         platform = 'gitlab'
@@ -135,6 +166,7 @@ def git_webhook(request):
     # 事件解析（先解析后匹配，未命中规则也记录投递）
     parser = {'github': _parse_github_event,
               'gitlab': _parse_gitlab_event,
+              'gitea': _parse_gitea_event,
               'gitee': _parse_gitee_event}[platform]
     parsed = parser(payload, request.headers)
     if not parsed:
@@ -153,7 +185,8 @@ def git_webhook(request):
     config = configs[0]
 
     # 签名验证（每个仓库独立secret）
-    if platform == 'github':
+    if platform in ('github', 'gitea'):
+        # Gitea与GitHub同源：均用 X-Hub-Signature-256（HMAC-SHA256）
         valid = _verify_github_signature(config.secret, payload_body,
                                           request.headers.get('X-Hub-Signature-256', ''))
     elif platform == 'gitlab':
