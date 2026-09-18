@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.core.validators import RegexValidator
 from utils.crypto import encrypt_value, is_encrypted
-from .models import Environment, AutomationTask, ExecutionHistory, Log, Report
+from .models import Environment, AutomationTask, ExecutionHistory, Log, Report, WebhookConfig, WebhookDelivery
 
 # 路径类输入只允许字母数字和 . _ - / 组成，杜绝空格、分号、引号、$、反引号等注入字符
 PATH_VALIDATOR = RegexValidator(
@@ -64,6 +64,33 @@ class EnvironmentSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
+class WebhookConfigSerializer(serializers.ModelSerializer):
+    """Webhook配置序列化器"""
+    # secret只写不读：列表不回显密钥
+    secret = serializers.CharField(write_only=True)
+    task_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WebhookConfig
+        fields = ['id', 'name', 'repo_url', 'platform', 'secret', 'branch_filter',
+                  'on_push', 'on_pull_request', 'enabled', 'task_count',
+                  'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_task_count(self, obj):
+        return obj.tasks.count()
+
+
+class WebhookDeliverySerializer(serializers.ModelSerializer):
+    """Webhook投递记录序列化器"""
+    config_name = serializers.CharField(source='config.name', read_only=True)
+
+    class Meta:
+        model = WebhookDelivery
+        fields = ['id', 'config', 'config_name', 'event', 'status', 'commit_sha',
+                  'branch', 'pr_number', 'triggered_tasks', 'detail', 'created_at']
+
+
 class AutomationTaskSerializer(serializers.ModelSerializer):
     """自动化任务序列化器"""
     script_source = serializers.CharField(default='git', read_only=True)
@@ -74,11 +101,42 @@ class AutomationTaskSerializer(serializers.ModelSerializer):
     git_repo = serializers.CharField(required=False, allow_blank=True, allow_null=True,
                                      validators=[GIT_REPO_VALIDATOR])
     git_branch = serializers.CharField(required=False, validators=[BRANCH_VALIDATOR])
+    webhook_config_ids = serializers.PrimaryKeyRelatedField(
+        queryset=WebhookConfig.objects.all(), source='webhook_configs',
+        many=True, required=False, write_only=True)
+    webhook_configs = WebhookConfigSerializer(many=True, read_only=True)
 
     class Meta:
         model = AutomationTask
-        fields = ['id', 'name', 'description', 'script_source', 'script_path', 'git_repo', 'git_branch', 'environment', 'environment_id', 'execution_type', 'cron_expression', 'retry_count', 'timeout', 'enable_allure', 'status', 'created_by', 'created_at', 'updated_at']
+        fields = ['id', 'name', 'description', 'script_source', 'script_path', 'git_repo', 'git_branch', 'environment', 'environment_id', 'webhook_config_ids', 'webhook_configs', 'execution_type', 'cron_expression', 'retry_count', 'timeout', 'enable_allure', 'status', 'created_by', 'created_at', 'updated_at']
         read_only_fields = ['id', 'status', 'created_by', 'created_at', 'updated_at']
+
+
+class WebhookConfigSerializer(serializers.ModelSerializer):
+    """Webhook配置序列化器"""
+    # secret只写不读：列表不回显密钥
+    secret = serializers.CharField(write_only=True)
+    task_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WebhookConfig
+        fields = ['id', 'name', 'repo_url', 'platform', 'secret', 'branch_filter',
+                  'on_push', 'on_pull_request', 'enabled', 'task_count',
+                  'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_task_count(self, obj):
+        return obj.tasks.count()
+
+
+class WebhookDeliverySerializer(serializers.ModelSerializer):
+    """Webhook投递记录序列化器"""
+    config_name = serializers.CharField(source='config.name', read_only=True)
+
+    class Meta:
+        model = WebhookDelivery
+        fields = ['id', 'config', 'config_name', 'event', 'status', 'commit_sha',
+                  'branch', 'pr_number', 'triggered_tasks', 'detail', 'created_at']
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -101,8 +159,8 @@ class ExecutionHistorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExecutionHistory
-        fields = ['id', 'task', 'task_name', 'environment', 'environment_name', 'executor', 'executor_username', 'status', 'start_time', 'end_time', 'duration', 'exit_code', 'test_summary', 'created_at']
-        read_only_fields = ['id', 'executor', 'start_time', 'end_time', 'duration', 'exit_code', 'created_at']
+        fields = ['id', 'task', 'task_name', 'environment', 'environment_name', 'executor', 'executor_username', 'status', 'trigger_source', 'commit_sha', 'pr_number', 'branch', 'start_time', 'end_time', 'duration', 'exit_code', 'test_summary', 'created_at']
+        read_only_fields = ['id', 'executor', 'trigger_source', 'commit_sha', 'pr_number', 'branch', 'start_time', 'end_time', 'duration', 'exit_code', 'created_at']
 
 
 class LogSerializer(serializers.ModelSerializer):

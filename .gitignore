@@ -235,3 +235,9 @@ celerybeat-schedule.*
 
 # 本地开发数据库（生产走 MySQL/Docker）
 db.sqlite3
+
+# 本地Git工作目录（CI本地冒烟拉代码用）
+automation/local_repos/
+# 本地执行产物
+result_*/
+junit_*.xml

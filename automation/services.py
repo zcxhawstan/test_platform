@@ -364,8 +364,12 @@ class GitService:
         repo_name = task.git_repo.split('/')[-1].replace('.git', '')
         return f"{REPOS_ROOT}/{repo_name}"
 
-    def clone_or_pull(self, task, retry_count=0):
-        """克隆或拉取代码并切到指定分支，支持失败重试，返回 (success, repo_path|错误信息)"""
+    def clone_or_pull(self, task, retry_count=0, commit_sha=None):
+        """克隆或拉取代码并切到指定位置，支持失败重试，返回 (success, repo_path|错误信息)
+
+        commit_sha：CI场景精确checkout到触发提交（先fetch再checkout）；
+        为空时按task.git_branch走常规分支更新。
+        """
         repo_path = self.get_repo_path(task)
         max_retry = 3
         retry_delay = 5
@@ -378,7 +382,7 @@ class GitService:
             if retry_count < max_retry:
                 logger.warning('%s失败，重试 (%d/%d)...', action, retry_count + 1, max_retry)
                 time.sleep(retry_delay)
-                return self.clone_or_pull(task, retry_count + 1)
+                return self.clone_or_pull(task, retry_count + 1, commit_sha=commit_sha)
             return None
 
         success, stdout, stderr = self.ssh_service.execute_command(f"ls -la {shlex.quote(repo_path)}")
@@ -391,6 +395,16 @@ class GitService:
                 if retried is not None:
                     return retried
                 return False, f"克隆仓库失败: {stderr}"
+        elif commit_sha:
+            # CI触发：fetch远端更新后精确checkout到触发commit（不依赖分支当前状态）
+            fetch_cmd = (f"cd {shlex.quote(repo_path)} && "
+                         f"git -c ssh.ConnectTimeout=30 fetch origin")
+            success, stdout, stderr = self.ssh_service.execute_command(fetch_cmd)
+            if not success:
+                retried = _retry('fetch远端更新')
+                if retried is not None:
+                    return retried
+                return False, f"fetch远端更新失败: {stderr}"
         else:
             command = f"cd {shlex.quote(repo_path)} && git -c ssh.ConnectTimeout=30 pull origin {shlex.quote(task.git_branch)}"
             success, stdout, stderr = self.ssh_service.execute_command(command)
@@ -400,13 +414,23 @@ class GitService:
                     return retried
                 return False, f"拉取代码失败: {stderr}"
 
-        command = f"cd {shlex.quote(repo_path)} && git checkout {shlex.quote(task.git_branch)}"
-        success, stdout, stderr = self.ssh_service.execute_command(command)
-        if not success:
-            retried = _retry('切换分支')
-            if retried is not None:
-                return retried
-            return False, f"切换分支失败: {stderr}"
+        if commit_sha:
+            # 精确到触发提交，保证测的就是webhook对应的那次代码
+            command = f"cd {shlex.quote(repo_path)} && git checkout {shlex.quote(commit_sha)}"
+            success, stdout, stderr = self.ssh_service.execute_command(command)
+            if not success:
+                retried = _retry(f'checkout提交 {commit_sha[:8]}')
+                if retried is not None:
+                    return retried
+                return False, f"checkout提交 {commit_sha} 失败: {stderr}"
+        else:
+            command = f"cd {shlex.quote(repo_path)} && git checkout {shlex.quote(task.git_branch)}"
+            success, stdout, stderr = self.ssh_service.execute_command(command)
+            if not success:
+                retried = _retry('切换分支')
+                if retried is not None:
+                    return retried
+                return False, f"切换分支失败: {stderr}"
 
         return True, repo_path
 
@@ -548,11 +572,16 @@ class TaskExecutor:
             script_path = (task.script_path or '').replace('\\', '/')
             repo_path = None
             if task.git_repo and (not task.script_source or task.script_source == 'git'):
+                # CI触发时精确checkout到触发commit，手动/定时走任务分支
+                commit_sha = self.execution.commit_sha if (
+                    self.execution and self.execution.trigger_source == 'webhook'
+                    and self.execution.commit_sha) else None
                 git_service = GitService(self.environment, execution=self.execution)
                 try:
                     self._log_info("开始Git操作: 克隆或拉取代码",
-                                   context={'git_repo': task.git_repo, 'git_branch': task.git_branch})
-                    success, repo_path = git_service.clone_or_pull(task)
+                                   context={'git_repo': task.git_repo, 'git_branch': task.git_branch,
+                                            'commit_sha': commit_sha})
+                    success, repo_path = git_service.clone_or_pull(task, commit_sha=commit_sha)
                     if not success:
                         self._log_error(f"Git操作失败: {repo_path}",
                                         context={'git_repo': task.git_repo, 'error': repo_path})

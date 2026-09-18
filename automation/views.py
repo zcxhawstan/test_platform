@@ -3,10 +3,11 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
-from .models import AutomationTask, ExecutionHistory, Environment, Report
+from .models import AutomationTask, ExecutionHistory, Environment, Report, WebhookConfig, WebhookDelivery
 from .serializers import (
     AutomationTaskSerializer, ExecutionHistorySerializer,
-    EnvironmentSerializer, ReportSerializer, LogSerializer
+    EnvironmentSerializer, ReportSerializer, LogSerializer,
+    WebhookConfigSerializer, WebhookDeliverySerializer
 )
 from utils.response import APIResponse
 from utils.permissions import IsAdminUser
@@ -429,3 +430,34 @@ class ReportViewSet(viewsets.ReadOnlyModelViewSet):
             return redirect(url)
         else:
             return APIResponse.error(message='报告主文件不存在')
+
+
+class WebhookConfigViewSet(viewsets.ModelViewSet):
+    """Webhook配置管理（管理员）：仓库接入CI冒烟"""
+    queryset = WebhookConfig.objects.all()
+    serializer_class = WebhookConfigSerializer
+    permission_classes = [IsAdminUser]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        config = serializer.save()
+        return APIResponse.success(data=WebhookConfigSerializer(config).data,
+                                   message='Webhook配置创建成功')
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        config = serializer.save()
+        return APIResponse.success(data=WebhookConfigSerializer(config).data,
+                                   message='Webhook配置更新成功')
+
+
+class WebhookDeliveryViewSet(viewsets.ReadOnlyModelViewSet):
+    """Webhook投递记录（只读）：CI触发可追溯"""
+    queryset = WebhookDelivery.objects.select_related('config').all()
+    serializer_class = WebhookDeliverySerializer
+    permission_classes = [IsAuthenticated]
+    filterset_fields = ['config', 'event', 'status']

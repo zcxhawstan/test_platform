@@ -144,3 +144,10 @@ def api_environment(test_user, db):
         description='测试环境',
         created_by=test_user
     )
+
+# CI webhook测试需要celery同步执行（eager模式）
+from Django import app as celery_app
+celery_app.conf.task_always_eager = True
+celery_app.conf.task_eager_propagates = True
+# eager模式下分布式锁走不到真实redis，用内存cache替身
+settings.CACHES['default'] = {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}

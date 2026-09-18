@@ -146,11 +146,15 @@ def _parse_local_junit(junit_path):
         return None
 
 @shared_task(bind=True, max_retries=0)
-def execute_automation_task(self, task_id, user_id):
-    """执行自动化测试任务（带超时控制和执行锁）"""
+def execute_automation_task(self, task_id, user_id, trigger_context=None):
+    """执行自动化测试任务（带超时控制和执行锁）
+
+    trigger_context: CI触发上下文 {commit_sha, pr_number, repo_url, branch, trigger_source}
+    """
     execution = None
     task = None
-    
+    trigger_context = trigger_context or {}
+
     try:
         # 1. 获取任务分布式锁（TTL=任务超时+10分钟buffer，防worker崩溃死锁）
         task = AutomationTask.objects.get(id=task_id)
@@ -174,16 +178,21 @@ def execute_automation_task(self, task_id, user_id):
             release_task_lock(task_id)
             return {'status': 'failed', 'message': '任务正在执行中，不能重复执行'}
         task.refresh_from_db()
-        
-        # 4. 创建执行历史记录
+
+        # 4. 创建执行历史记录（携带触发上下文，CI执行可按commit/PR追溯）
         execution = ExecutionHistory.objects.create(
             task=task,
             environment=task.environment,
             executor=user,
-            status='running'
+            status='running',
+            trigger_source=trigger_context.get('trigger_source', 'manual'),
+            commit_sha=trigger_context.get('commit_sha'),
+            pr_number=trigger_context.get('pr_number'),
+            repo_url=trigger_context.get('repo_url'),
+            branch=trigger_context.get('branch'),
         )
         execution.start_time = timezone.now()
-        execution.save()
+        execution.save(update_fields=['start_time'])
         
         # 5. 记录开始日志
         log_info_with_context(
@@ -274,56 +283,94 @@ def execute_automation_task(self, task_id, user_id):
                         )
             else:
                 # 本地执行（带超时）
-                log_info_with_context(
-                    execution=execution,
-                    message=f'开始本地执行任务',
-                    context={'execution_command': execution_command}
-                )
-                
-                process = subprocess.Popen(
-                    execution_command_args,
-                    shell=False,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    env=env
-                )
-                
-                # 存储进程ID，用于可能的终止操作
-                task_processes[execution.id] = process
-                
-                try:
-                    stdout, stderr = process.communicate(timeout=timeout_seconds)
-                    exit_code = process.returncode
-
-                    # 解析本地junitxml用例统计（文件存在才有）
-                    summary = _parse_local_junit(local_junit_xml)
-                    if summary:
-                        ExecutionHistory.objects.filter(id=execution.id).update(test_summary=summary)
-                        log_info_with_context(
-                            execution=execution,
-                            message='用例统计已记录',
-                            context={'test_summary': summary}
-                        )
-
+                # git任务先本地拉代码（CI场景按触发commit精确checkout）
+                if task.git_repo and task.script_source == 'git':
+                    commit_sha = (trigger_context.get('commit_sha')
+                                  if trigger_context.get('trigger_source') == 'webhook' else None)
                     log_info_with_context(
                         execution=execution,
-                        message=f'本地执行完成',
-                        context={'exit_code': exit_code, 'stdout_length': len(stdout), 'stderr_length': len(stderr)}
+                        message=f'开始本地Git拉取: {task.git_repo}',
+                        context={'git_repo': task.git_repo, 'commit_sha': commit_sha}
                     )
-                except subprocess.TimeoutExpired:
-                    # 超时处理
-                    kill_process_tree(process.pid)
-                    exit_code = -1
-                    stdout = ''
-                    stderr = f'任务执行超时（{timeout_seconds}秒）'
-                    
-                    log_error_with_stack(
+                    from .local_git import LocalGitService
+                    git_ok, git_result = LocalGitService.clone_or_pull_local(
+                        task, commit_sha=commit_sha)
+                    if not git_ok:
+                        exit_code = 1
+                        stderr = f'本地Git拉取失败: {git_result}'
+                        log_error_with_stack(
+                            execution=execution,
+                            message='本地Git拉取失败',
+                            exception=Exception(git_result),
+                            context={'git_repo': task.git_repo}
+                        )
+                    else:
+                        # 脚本路径切到本地仓库内，pytest 在仓库根执行
+                        script_path = os.path.join(git_result, task.script_path)
+
+                if exit_code is None:
+                    log_info_with_context(
                         execution=execution,
-                        message=f'任务执行超时（{timeout_seconds}秒）',
-                        exception=Exception('任务执行超时'),
-                        context={'timeout': timeout_seconds}
+                        message='开始本地执行任务',
+                        context={'script_path': script_path}
                     )
+                    # 执行工作目录：git任务在仓库根，否则项目根；
+                    # junit/allure 用绝对路径避免cwd改变后写到别处
+                    exec_cwd = (os.path.dirname(script_path)
+                                if script_path and task.git_repo and task.script_source == 'git'
+                                else None)
+                    base_dir = exec_cwd or os.getcwd()
+                    abs_junit = os.path.join(base_dir, f'junit_{execution.id}.xml')
+                    abs_result = os.path.join(base_dir, f'result_{execution.id}')
+                    # 重建执行参数（script_path可能已被Git步骤改写）
+                    exec_args = [sys.executable, '-m', 'pytest', script_path,
+                                 f'--alluredir={abs_result}', '--clean-alluredir',
+                                 f'--junitxml={abs_junit}', '-v']
+                    process = subprocess.Popen(
+                        exec_args,
+                        shell=False,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        env=env,
+                        cwd=exec_cwd
+                    )
+
+                    # 存储进程ID，用于可能的终止操作
+                    task_processes[execution.id] = process
+
+                    try:
+                        stdout, stderr = process.communicate(timeout=timeout_seconds)
+                        exit_code = process.returncode
+
+                        # 解析本地junitxml用例统计（文件存在才有）
+                        summary = _parse_local_junit(abs_junit)
+                        if summary:
+                            ExecutionHistory.objects.filter(id=execution.id).update(test_summary=summary)
+                            log_info_with_context(
+                                execution=execution,
+                                message='用例统计已记录',
+                                context={'test_summary': summary}
+                            )
+
+                        log_info_with_context(
+                            execution=execution,
+                            message='本地执行完成',
+                            context={'exit_code': exit_code, 'stdout_length': len(stdout), 'stderr_length': len(stderr)}
+                        )
+                    except subprocess.TimeoutExpired:
+                        # 超时处理
+                        kill_process_tree(process.pid)
+                        exit_code = -1
+                        stdout = ''
+                        stderr = f'任务执行超时（{timeout_seconds}秒）'
+
+                        log_error_with_stack(
+                            execution=execution,
+                            message=f'任务执行超时（{timeout_seconds}秒）',
+                            exception=Exception('任务执行超时'),
+                            context={'timeout': timeout_seconds}
+                        )
         except Exception as e:
             exit_code = 1
             stderr = str(e)
@@ -446,6 +493,48 @@ def execute_automation_task(self, task_id, user_id):
             del task_processes[task_id]
         clear_stop_flag(task_id)
         release_task_lock(task_id)
+
+
+@shared_task
+def trigger_from_webhook(delivery_id):
+    """处理webhook投递：找到绑定任务并触发执行（一个事件可触发多个任务）
+
+    执行人记录为任务创建者；同PR旧执行不撤销（阶段二做superseded标记）。
+    """
+    from .models import WebhookDelivery
+    try:
+        delivery = WebhookDelivery.objects.select_related('config').get(id=delivery_id)
+    except WebhookDelivery.DoesNotExist:
+        logger.warning('webhook投递记录不存在: %s', delivery_id)
+        return {'status': 'failed', 'message': 'delivery不存在'}
+
+    config = delivery.config
+    tasks = list(config.tasks.filter(status__in=['pending', 'success', 'failed', 'error', 'stopped']))
+    if not tasks:
+        delivery.status = 'ignored'
+        delivery.detail = '配置未绑定任何可执行任务'
+        delivery.save(update_fields=['status', 'detail'])
+        return {'status': 'ignored', 'message': '无绑定任务'}
+
+    triggered = []
+    for task in tasks:
+        # 执行人用任务创建者（webhook无对应用户）
+        result = execute_automation_task.delay(
+            task.id, task.created_by_id,
+            trigger_context={
+                'trigger_source': 'webhook',
+                'commit_sha': delivery.commit_sha,
+                'pr_number': delivery.pr_number,
+                'repo_url': config.repo_url,
+                'branch': delivery.branch,
+            })
+        triggered.append({'task_id': task.id, 'task_name': task.name, 'celery_id': result.id})
+
+    delivery.triggered_tasks = triggered
+    delivery.save(update_fields=['triggered_tasks'])
+    logger.info('webhook触发完成: delivery=%s tasks=%s', delivery_id,
+                [t['task_name'] for t in triggered])
+    return {'status': 'accepted', 'triggered': triggered}
 
 
 @shared_task
