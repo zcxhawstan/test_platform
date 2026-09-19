@@ -186,6 +186,20 @@
         <el-form-item label="启用Allure报告" prop="enable_allure">
           <el-switch v-model="form.enable_allure" />
         </el-form-item>
+
+        <el-divider>CI 自动触发</el-divider>
+
+        <el-form-item label="Webhook配置">
+          <el-select v-model="form.webhook_config_ids" multiple filterable
+                     placeholder="选择绑定的Webhook配置（不选=仅手动/定时触发）"
+                     style="width: 100%">
+            <el-option v-for="c in webhookConfigs" :key="c.id"
+                       :label="`${c.name}（${c.platform}）`" :value="c.id" />
+          </el-select>
+          <div style="font-size: 12px; color: #909399; line-height: 1.4; margin-top: 4px">
+            绑定后：对应仓库 push / 提PR 时自动执行本任务（按触发commit精确checkout）
+          </div>
+        </el-form-item>
       </el-form>
       
       <template #footer>
@@ -203,7 +217,7 @@ import { ElMessage, ElMessageBox, ElTooltip, ElIcon } from 'element-plus'
 import { WarningFilled, ArrowDown, VideoPlay, CircleClose, Edit, Delete } from '@element-plus/icons-vue'
 import {
   getTaskList, createTask, updateTask, deleteTask, executeTask, stopTask,
-  getEnvironmentList
+  getEnvironmentList, getWebhookConfigList
 } from '@/api/automation'
 
 const router = useRouter()
@@ -242,7 +256,8 @@ const form = reactive({
   cron_expression: '',
   retry_count: 0,
   timeout: 3600,
-  enable_allure: true
+  enable_allure: true,
+  webhook_config_ids: []
 })
 
 const rules = {
@@ -310,6 +325,18 @@ const loadEnvironments = async () => {
   }
 }
 
+const webhookConfigs = ref([])
+
+const loadWebhookConfigs = async () => {
+  try {
+    const res = await getWebhookConfigList({ page_size: 100 })
+    webhookConfigs.value = res.results || res.data?.results || []
+  } catch (error) {
+    // 非管理员可能无权限看配置列表，绑定入口保持为空即可
+    webhookConfigs.value = []
+  }
+}
+
 const showAddDialog = () => {
   isEdit.value = false
   Object.assign(form, {
@@ -325,7 +352,8 @@ const showAddDialog = () => {
     cron_expression: '',
     retry_count: 0,
     timeout: 1800,
-    enable_allure: true
+    enable_allure: true,
+    webhook_config_ids: []
   })
   dialogVisible.value = true
 }
@@ -359,7 +387,8 @@ const handleEdit = (row) => {
     cron_expression: row.cron_expression || '',
     retry_count: row.retry_count,
     timeout: row.timeout,
-    enable_allure: row.enable_allure
+    enable_allure: row.enable_allure,
+    webhook_config_ids: (row.webhook_configs || []).map(c => c.id)
   })
   dialogVisible.value = true
 }
@@ -385,7 +414,10 @@ const handleSubmit = async () => {
     
     // 调试日志
     console.log('提交数据:', submitData)
-    
+
+    // webhook_config_ids 数组化（空数组也要带上，用户可能取消绑定）
+    submitData.webhook_config_ids = form.webhook_config_ids || []
+
     if (isEdit.value) {
       await updateTask(form.id, submitData)
       ElMessage.success('任务更新成功')
@@ -542,6 +574,7 @@ onMounted(() => {
   // 初始加载任务列表
   loadTasks()
   loadEnvironments()
+  loadWebhookConfigs()
   
   // 启动定时刷新（30秒一次）
   refreshTimer.value = setInterval(() => {
