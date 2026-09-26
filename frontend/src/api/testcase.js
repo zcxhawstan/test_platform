@@ -64,3 +64,12 @@ export const getTestCaseStatistics = () => {
     method: 'get'
   })
 }
+
+// 下载导入模板
+export const downloadImportTemplate = () => {
+  return request({
+    url: '/api/testcases/import_template/',
+    method: 'get',
+    responseType: 'blob'
+  })
+}

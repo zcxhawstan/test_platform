@@ -104,22 +104,23 @@ class TestTestCaseImportExport:
         import io
         import openpyxl
         from django.core.files.uploadedfile import SimpleUploadedFile
-        
+
+        # 新模板结构（与平台模板下载一致）
         wb = openpyxl.Workbook()
         ws = wb.active
-        ws.append(['标题', '描述', '模块', '优先级', '状态', '前置条件', '预期结果'])
-        ws.append(['导入用例1', '描述', '模块', 'high', 'active', '前置', '预期'])
-        
+        ws.append(['模块', '用例编号', '用例名称', '用例说明', '前置条件', '优先级', '测试步骤', '预期结果', '测试数据来源'])
+        ws.append(['模块A', '', '导入用例1', '描述', '前置', '高', '1. 步骤一', '预期', '数据'])
+
         output = io.BytesIO()
         wb.save(output)
         output.seek(0)
-        
+
         file = SimpleUploadedFile(
             'test_cases.xlsx',
             output.read(),
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
-        
+
         response = authenticated_client.post('/api/testcases/import_excel/', {'file': file}, format='multipart')
         assert response.status_code == 200
         assert response.data['data']['count'] >= 1

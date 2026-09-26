@@ -2,10 +2,16 @@
 Test case models.
 """
 
+import re
+
 from django.db import models
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 
 User = get_user_model()
+
+# 业内通用用例编号规范：TC-<模块标识>-<3位以上序号>，如 TC-LANE-001
+CASE_NUMBER_PATTERN = re.compile(r'^TC-[A-Z0-9_]+-\d{3,}$')
 
 
 class TestCase(models.Model):
@@ -22,6 +28,8 @@ class TestCase(models.Model):
         ('archived', '归档'),
     )
 
+    # 全平台唯一（代码层校验唯一性并兜底数据库层唯一索引）
+    case_number = models.CharField(max_length=50, unique=True, verbose_name='用例编号')
     title = models.CharField(max_length=200, verbose_name='用例标题')
     description = models.TextField(blank=True, null=True, verbose_name='用例描述')
     module = models.CharField(max_length=100, verbose_name='所属模块')
@@ -46,4 +54,51 @@ class TestCase(models.Model):
         ]
 
     def __str__(self):
-        return self.title
+        return f'{self.case_number} {self.title}'
+
+    @staticmethod
+    def validate_case_number(case_number):
+        """编号格式校验：TC-<模块>-<3位以上序号>"""
+        if not case_number or not CASE_NUMBER_PATTERN.match(case_number):
+            raise ValueError(
+                f'用例编号格式不合法: {case_number}，应为 TC-<模块标识>-<序号(至少3位)> 形式，如 TC-LANE-001')
+
+    @classmethod
+    def next_case_number(cls, module):
+        """按模块分配下一个编号：TC-<模块大写>-<3位序号>，跳过已占用序号
+
+        并发场景下数据库唯一索引兜底（插入冲突报IntegrityError由调用方处理）。
+        """
+        module_key = re.sub(r'[^A-Z0-9_]', '_', (module or 'MOD').upper())
+        prefix = f'TC-{module_key}-'
+        # 已有同前缀编号 → 找最大序号+1；否则从001开始
+        existing = cls.objects.filter(case_number__startswith=prefix).values_list('case_number', flat=True)
+        max_seq = 0
+        for num in existing:
+            match = re.match(r'^TC-[A-Z0-9_]+-(\d+)$', num)
+            if match:
+                max_seq = max(max_seq, int(match.group(1)))
+        return f'{prefix}{max_seq + 1:03d}'
+
+    @classmethod
+    def create_with_number(cls, module='', case_number=None, **kwargs):
+        """创建用例：编号缺省自动分配，提供则校验格式与唯一性
+
+        module 同时会写入对象（避免调用方漏传），可被 kwargs 中的同名键覆盖。
+        """
+        if case_number:
+            cls.validate_case_number(case_number)
+            if cls.objects.filter(case_number=case_number).exists():
+                raise ValueError(f'用例编号已存在: {case_number}')
+        else:
+            case_number = cls.next_case_number(module)
+        # module作为默认值合入kwargs（调用方未显式传module时保证字段有值）
+        kwargs.setdefault('module', module or 'MOD')
+        # 唯一索引兜底并发竞态：冲突时重试一次自增分配
+        try:
+            return cls.objects.create(case_number=case_number, **kwargs)
+        except IntegrityError:
+            if case_number is None:
+                raise
+            case_number = cls.next_case_number(module)
+            return cls.objects.create(case_number=case_number, **kwargs)

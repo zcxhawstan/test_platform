@@ -5,6 +5,7 @@
         <div class="card-header">
           <span>测试用例管理</span>
           <div>
+            <el-button @click="handleDownloadTemplate">下载导入模板</el-button>
             <el-button @click="handleImport">导入</el-button>
             <el-button @click="handleExport">导出</el-button>
             <el-button type="primary" @click="showAddDialog">新增用例</el-button>
@@ -137,7 +138,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getTestCaseList, createTestCase, updateTestCase, deleteTestCase, importTestCases, exportTestCases } from '@/api/testcase'
+import { getTestCaseList, createTestCase, updateTestCase, deleteTestCase, importTestCases, exportTestCases, downloadImportTemplate } from '@/api/testcase'
 
 const loading = ref(false)
 const submitLoading = ref(false)
@@ -285,16 +286,38 @@ const handleImport = () => {
   fileInput.value.click()
 }
 
+const handleDownloadTemplate = async () => {
+  try {
+    const res = await downloadImportTemplate()
+    const url = URL.createObjectURL(new Blob([res]))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '测试用例导入模板.xlsx'
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    ElMessage.error('模板下载失败')
+  }
+}
+
 const handleFileChange = async (event) => {
   const file = event.target.files[0]
   if (!file) return
-  
+
   try {
-    await importTestCases(file)
-    ElMessage.success('导入成功')
+    const res = await importTestCases(file)
+    // 展示导入结果：成功数与失败行明细
+    const data = res.data || res
+    if (data && Array.isArray(data.errors) && data.errors.length > 0) {
+      const detail = data.errors.map(e => `第${e.row}行: ${e.reason}`).join('\n')
+      ElMessage.warning(`导入${data.count}条，失败${data.errors.length}条：\n${detail}`)
+    } else {
+      ElMessage.success(`导入成功${data && data.count ? `（${data.count}条）` : ''}`)
+    }
     loadTestCases()
   } catch (error) {
-    ElMessage.error('导入失败')
+    const msg = error?.response?.data?.message
+    ElMessage.error(msg ? `导入失败: ${msg}` : '导入失败')
   }
   event.target.value = ''
 }

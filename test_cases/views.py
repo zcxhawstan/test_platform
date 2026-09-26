@@ -2,20 +2,44 @@
 Test case views.
 """
 
-from rest_framework import viewsets, status
+import logging
+import re
+
+from rest_framework import viewsets
 from rest_framework.decorators import action
-from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
+from openpyxl import Workbook
+from openpyxl.styles import Font, Alignment, PatternFill
+from openpyxl.utils import get_column_letter
+from io import BytesIO
+
 from utils.response import APIResponse
 from utils.permissions import IsOwnerOrReadOnly, IsAdminUser
 from .models import TestCase
 from .serializers import TestCaseSerializer, TestCaseImportSerializer
-import pandas as pd
-import openpyxl
-from openpyxl.styles import Font, Alignment
-from io import BytesIO
+
+logger = logging.getLogger(__name__)
+
+# 导入模板列（与 demon/测试用例导入模板.xlsx 对齐）
+IMPORT_COLUMNS = ['模块', '用例编号', '用例名称', '用例说明', '前置条件', '优先级', '测试步骤', '预期结果', '测试数据来源']
+
+# 优先级中文 → 模型枚举值
+PRIORITY_MAP = {'低': 'low', '中': 'medium', '高': 'high', '紧急': 'critical',
+                'P0': 'critical', 'P1': 'high', 'P2': 'medium', 'P3': 'low'}
+
+
+def _cell_str(value):
+    """Excel单元格转字符串（NaN/None/数字安全处理，pandas空单元格为float nan）"""
+    if value is None:
+        return ''
+    if isinstance(value, float):
+        if value != value:  # NaN（pandas空单元格）
+            return ''
+        if value.is_integer():
+            return str(int(value))
+    return str(value).strip()
 
 
 class TestCaseViewSet(viewsets.ModelViewSet):
@@ -24,8 +48,8 @@ class TestCaseViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['module', 'priority', 'status']
-    search_fields = ['title', 'description', 'module']
-    ordering_fields = ['created_at', 'priority', 'title']
+    search_fields = ['title', 'description', 'module', 'case_number']
+    ordering_fields = ['created_at', 'priority', 'title', 'case_number']
     ordering = ['-created_at']
 
     def get_permissions(self):
@@ -76,70 +100,225 @@ class TestCaseViewSet(viewsets.ModelViewSet):
         self.perform_destroy(instance)
         return APIResponse.success(message='用例删除成功')
 
-    @action(detail=False, methods=['post'])
-    def import_excel(self, request):
-        serializer = TestCaseImportSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        file = serializer.validated_data['file']
-        
-        try:
-            df = pd.read_excel(file)
-            created_count = 0
-            for _, row in df.iterrows():
-                TestCase.objects.create(
-                    title=row.get('标题', ''),
-                    description=row.get('描述', ''),
-                    module=row.get('模块', ''),
-                    priority=row.get('优先级', 'medium'),
-                    status=row.get('状态', 'draft'),
-                    preconditions=row.get('前置条件', ''),
-                    steps=[],
-                    expected_result=row.get('预期结果', ''),
-                    created_by=request.user
-                )
-                created_count += 1
-            return APIResponse.success({'count': created_count}, f'成功导入{created_count}条用例')
-        except Exception as e:
-            return APIResponse.error(f'导入失败: {str(e)}', 400)
-
+    # ------------------------------------------------------------------
+    # 模板下载
+    # ------------------------------------------------------------------
     @action(detail=False, methods=['get'])
-    def export_excel(self, request):
-        queryset = self.filter_queryset(self.get_queryset())
-        
-        wb = openpyxl.Workbook()
+    def import_template(self, request):
+        """下载导入模板（结构与示例对齐 demon/测试用例导入模板.xlsx）"""
+        wb = Workbook()
         ws = wb.active
         ws.title = '测试用例'
-        
-        headers = ['标题', '描述', '模块', '优先级', '状态', '前置条件', '预期结果', '创建人', '创建时间']
-        ws.append(headers)
-        
+
+        # 表头（加粗+底色，业内常见模板样式）
+        header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
+        ws.append(IMPORT_COLUMNS)
         for cell in ws[1]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = header_fill
+            cell.alignment = Alignment(horizontal='center', vertical='center')
+
+        # 示例行（帮助用户理解每列怎么填，导入时示例行可删）
+        example = [
+            'c2c_sys', 'TC-DEMO-001', '示例：验证登录功能',
+            '示例描述：验证正确账号密码可以成功登录系统',
+            '1. 系统已部署\n2. 测试账号已创建',
+            '中',
+            '1. 打开登录页\n2. 输入正确的账号密码\n3. 点击登录按钮',
+            '1. 登录成功跳转首页\n2. 显示用户名',
+            '测试账号: test_user\n浏览器: Chrome',
+        ]
+        ws.append(example)
+
+        # 用例编号列提示：可留空自动分配
+        note_row = len(IMPORT_COLUMNS) + 1
+        for col, width in zip('ABCDEFGHI', [12, 16, 28, 30, 24, 10, 36, 28, 24]):
+            ws.column_dimensions[col].width = width
+
+        # 第二个sheet：填写说明
+        ws2 = wb.create_sheet('填写说明')
+        instructions = [
+            ['列名', '是否必填', '说明'],
+            ['模块', '必填', '用例所属模块，自动编号按模块分配序号'],
+            ['用例编号', '选填', '留空自动分配（TC-<模块>-序号）；填写则需全平台唯一，格式 TC-XXX-001'],
+            ['用例名称', '必填', '用例名称'],
+            ['用例说明', '选填', '用例背景与验证目的'],
+            ['前置条件', '选填', '执行该用例前需要满足的条件'],
+            ['优先级', '选填', '低/中/高/紧急（也支持P0-P3），默认"中"'],
+            ['测试步骤', '选填', '按行编号填写步骤，多行用换行（Alt+Enter）'],
+            ['预期结果', '必填', '步骤执行后预期的结果'],
+            ['测试数据来源', '选填', '测试数据、工具、环境资源说明'],
+            ['', '', ''],
+            ['说明', '', '1. 首行表头与示例行请保留结构；示例行（TC-DEMO-001）可删除'],
+            ['', '', '2. 创建人自动记录为当前登录用户，无需填写'],
+            ['', '', '3. 用例编号重复或格式错误时，该行导入失败并提示行号，其余行正常导入'],
+        ]
+        for row in instructions:
+            ws2.append(row)
+        for cell in ws2[1]:
             cell.font = Font(bold=True)
-            cell.alignment = Alignment(horizontal='center')
-        
-        for case in queryset:
-            ws.append([
-                case.title,
-                case.description or '',
-                case.module,
-                case.get_priority_display(),
-                case.get_status_display(),
-                case.preconditions or '',
-                case.expected_result,
-                case.created_by.username,
-                case.created_at.strftime('%Y-%m-%d %H:%M:%S')
-            ])
-        
+        ws2.column_dimensions['A'].width = 16
+        ws2.column_dimensions['B'].width = 10
+        ws2.column_dimensions['C'].width = 66
+
         output = BytesIO()
         wb.save(output)
         output.seek(0)
-        
+
         from django.http import HttpResponse
         response = HttpResponse(
             output.read(),
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
-        response['Content-Disposition'] = 'attachment; filename=test_cases.xlsx'
+        response['Content-Disposition'] = 'attachment; filename="test_case_import_template.xlsx"'
+        return response
+
+    # ------------------------------------------------------------------
+    # Excel导入
+    # ------------------------------------------------------------------
+    @action(detail=False, methods=['post'])
+    def import_excel(self, request):
+        """导入测试用例
+
+        - 列结构见 IMPORT_COLUMNS（模板一致）
+        - 用例编号：留空自动分配；填写则校验格式与全平台唯一
+        - 创建人：自动取当前登录用户
+        - 校验失败的行跳过并在响应中列出行号与原因，其余行正常导入
+        """
+        import pandas as pd
+
+        serializer = TestCaseImportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        file = serializer.validated_data['file']
+
+        try:
+            df = pd.read_excel(file, sheet_name=0)
+        except Exception as e:
+            return APIResponse.error(f'文件解析失败: {e}')
+
+        # 列名校验（允许顺序不同，缺失列按空处理；错误列名提示）
+        df.columns = [_cell_str(c) for c in df.columns]
+        missing = [c for c in ['模块', '用例名称', '预期结果'] if c not in df.columns]
+        if missing:
+            return APIResponse.error(
+                f'模板缺少必需列: {missing}，请从平台下载最新模板')
+
+        created, errors = 0, []
+        # 预载全平台已有编号（唯一性校验一次查全，避免逐行查库）
+        existing_numbers = set(TestCase.objects.values_list('case_number', flat=True))
+
+        for idx, row in df.iterrows():
+            excel_row = idx + 2  # Excel实际行号（含表头）
+            module = _cell_str(row.get('模块'))
+            title = _cell_str(row.get('用例名称'))
+            expected = _cell_str(row.get('预期结果'))
+            case_number = _cell_str(row.get('用例编号'))
+
+            if not title:
+                continue  # 空行/示例占位行跳过
+            if not module:
+                errors.append({'row': excel_row, 'reason': '模块为空'})
+                continue
+            if not expected:
+                errors.append({'row': excel_row, 'reason': '预期结果为空'})
+                continue
+
+            # 优先级映射（中文/P0-P3/枚举值均支持）
+            priority_raw = _cell_str(row.get('优先级')) or '中'
+            priority = PRIORITY_MAP.get(priority_raw, priority_raw)
+            if priority not in dict(TestCase.PRIORITY_CHOICES):
+                priority = 'medium'
+
+            # 测试步骤：按行拆分为列表
+            steps_text = _cell_str(row.get('测试步骤'))
+            steps = [s.strip() for s in re.split(r'\n+', steps_text) if s.strip()]
+
+            # 编号处理
+            try:
+                if case_number:
+                    TestCase.validate_case_number(case_number)
+                    if case_number in existing_numbers:
+                        raise ValueError(f'用例编号已存在: {case_number}')
+                case = TestCase.create_with_number(
+                    case_number=case_number or None,
+                    title=title,
+                    description=_cell_str(row.get('用例说明')) or None,
+                    module=module,
+                    priority=priority,
+                    status='draft',
+                    preconditions=_cell_str(row.get('前置条件')) or None,
+                    steps=steps,
+                    expected_result=expected,
+                    created_by=request.user,  # 创建人自动取登录用户
+                )
+                existing_numbers.add(case.case_number)
+                created += 1
+            except ValueError as e:
+                errors.append({'row': excel_row, 'reason': str(e)})
+            except Exception as e:
+                errors.append({'row': excel_row, 'reason': f'创建失败: {e}'})
+
+        result = {'count': created, 'errors': errors}
+        if created and not errors:
+            return APIResponse.success(result, f'成功导入{created}条用例')
+        if created and errors:
+            return APIResponse.success(result, f'导入{created}条，{len(errors)}条失败（详见errors）')
+        return APIResponse.error('导入失败：无成功用例', data={'count': 0, 'errors': errors})
+
+    # ------------------------------------------------------------------
+    # Excel导出
+    # ------------------------------------------------------------------
+    @action(detail=False, methods=['get'])
+    def export_excel(self, request):
+        queryset = self.filter_queryset(self.get_queryset())
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = '测试用例'
+
+        # 与导入模板同构：导出的文件可直接再次导入
+        headers = IMPORT_COLUMNS + ['状态', '创建人', '创建时间']
+        ws.append(headers)
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal='center')
+
+        priority_display = dict(TestCase.PRIORITY_CHOICES)
+        # 优先级枚举值 → 中文（导出后可直接回导）
+        priority_display = {v: k for k, v in priority_display.items()}
+        status_display = dict(TestCase.STATUS_CHOICES)
+        status_display = {v: k for k, v in status_display.items()}
+
+        for case in queryset:
+            # steps兼容两种历史格式：字符串列表（新）/ dict列表（旧）
+            steps = case.steps or []
+            if steps and isinstance(steps[0], dict):
+                steps = [s.get('step', '') or str(s) for s in steps]
+            ws.append([
+                case.module,
+                case.case_number,
+                case.title,
+                case.description or '',
+                case.preconditions or '',
+                priority_display.get(case.priority, case.priority),
+                '\n'.join(steps),
+                case.expected_result,
+                case.description or '',  # 测试数据来源（模型无独立字段，占位描述）
+                status_display.get(case.status, case.status),
+                case.created_by.username,
+                case.created_at.strftime('%Y-%m-%d %H:%M:%S')
+            ])
+
+        output = BytesIO()
+        wb.save(output)
+        output.seek(0)
+
+        from django.http import HttpResponse
+        response = HttpResponse(
+            output.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        response['Content-Disposition'] = 'attachment; filename="test_cases.xlsx"'
         return response
 
     @action(detail=False, methods=['get'])
