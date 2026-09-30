@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'django_celery_beat',
     'django_celery_results',
     'users',
+    'products',
     'test_cases',
     'test_plans',
     'defects',

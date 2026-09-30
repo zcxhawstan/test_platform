@@ -12,6 +12,7 @@ import os
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/', include('users.urls')),
+    path('api/products/', include('products.urls')),
     path('api/testcases/', include('test_cases.urls')),
     path('api/testplans/', include('test_plans.urls')),
     path('api/defects/', include('defects.urls')),
