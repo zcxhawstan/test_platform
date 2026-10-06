@@ -152,7 +152,7 @@
             <el-table-column prop="case_module" label="模块" width="100" />
             <el-table-column label="优先级" width="80" align="center">
               <template #default="{ row }">
-                <el-tag size="small" :type="{critical:'danger',high:'warning',medium:'',low:'info'}[row.case_priority]">
+                <el-tag size="small" :type="{P0:'danger',P1:'warning',P2:'primary',P3:'info',critical:'danger',high:'warning',medium:'primary',low:'info'}[row.case_priority]">
                   {{ row.case_priority }}
                 </el-tag>
               </template>
@@ -231,8 +231,8 @@
         </el-form-item>
         <el-form-item label="优先级">
           <el-select v-model="newCaseForm.priority" style="width: 100%">
-            <el-option label="低" value="low" /><el-option label="中" value="medium" />
-            <el-option label="高" value="high" /><el-option label="紧急" value="critical" />
+            <el-option label="P0" value="P0" /><el-option label="P1" value="P1" />
+            <el-option label="P2" value="P2" /><el-option label="P3" value="P3" />
           </el-select>
         </el-form-item>
         <el-form-item label="预期结果" required>
@@ -532,7 +532,7 @@ const activeSetObj = ref(null)
 const baselineForPick = ref([])
 const selectedSetCaseIds = ref([])
 const setForm = reactive({ version: null, name: '', description: '' })
-const newCaseForm = reactive({ title: '', case_number: '', module: '', priority: 'medium', expected_result: '', stepsText: '' })
+const newCaseForm = reactive({ title: '', case_number: '', module: '', priority: 'P2', expected_result: '', stepsText: '' })
 
 const openVersionCases = async (row) => {
   currentVersion.value = row
@@ -638,7 +638,7 @@ const handleUnbind = async (row) => {
 const showCreateCaseDialog = (target, setObj = null) => {
   createCaseTarget.value = target
   activeSetObj.value = setObj
-  Object.assign(newCaseForm, { title: '', case_number: '', module: '', priority: 'medium', expected_result: '', stepsText: '' })
+  Object.assign(newCaseForm, { title: '', case_number: '', module: '', priority: 'P2', expected_result: '', stepsText: '' })
   createCaseDialog.value = true
 }
 

@@ -72,7 +72,7 @@ def test_case_data(test_user):
         'title': '测试用例1',
         'description': '这是一个测试用例',
         'module': '用户模块',
-        'priority': 'high',
+        'priority': 'P1',
         'status': 'active',
         'preconditions': '用户已登录',
         'steps': json.dumps([{'step': '点击登录按钮', 'expected': '显示登录页面'}]),
@@ -98,7 +98,7 @@ def defect_data(test_user):
         'title': '缺陷1',
         'description': '这是一个缺陷',
         'severity': 'high',
-        'priority': 'high',
+        'priority': 'high',  # 缺陷模块的优先级枚举（low/medium/high），与测试用例的P0-P3独立
         'status': 'new',
         'module': '用户模块',
         'steps_to_reproduce': '1. 打开应用\n2. 点击登录',

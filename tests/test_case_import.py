@@ -65,8 +65,8 @@ class TestImportExcel(ImportAndNumberTestBase):
         # 创建人自动取登录用户
         assert first.created_by == self.user
         # 优先级中文映射
-        assert first.priority == 'high'
-        assert cases.last().priority == 'medium'
+        assert first.priority == 'P1'
+        assert cases.last().priority == 'P2'
         # 步骤按行拆分
         assert first.steps == ['1. 打开登录页', '2. 输入账号']
 

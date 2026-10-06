@@ -25,9 +25,10 @@ logger = logging.getLogger(__name__)
 # 导入模板列（与 demon/测试用例导入模板.xlsx 对齐）
 IMPORT_COLUMNS = ['模块', '用例编号', '用例名称', '用例说明', '前置条件', '优先级', '测试步骤', '预期结果', '测试数据来源']
 
-# 优先级中文 → 模型枚举值
-PRIORITY_MAP = {'低': 'low', '中': 'medium', '高': 'high', '紧急': 'critical',
-                'P0': 'critical', 'P1': 'high', 'P2': 'medium', 'P3': 'low'}
+# 优先级归一：直接P0-P3，同时兼容历史中文写法（低/中/高/紧急）
+PRIORITY_MAP = {'P0': 'P0', 'P1': 'P1', 'P2': 'P2', 'P3': 'P3',
+                '低': 'P3', '中': 'P2', '高': 'P1', '紧急': 'P0',
+                'p0': 'P0', 'p1': 'P1', 'p2': 'P2', 'p3': 'P3'}
 
 
 def _cell_str(value):
@@ -123,7 +124,7 @@ class TestCaseViewSet(viewsets.ModelViewSet):
             'c2c_sys', 'TC-DEMO-001', '示例：验证登录功能',
             '示例描述：验证正确账号密码可以成功登录系统',
             '1. 系统已部署\n2. 测试账号已创建',
-            '中',
+            'P1',
             '1. 打开登录页\n2. 输入正确的账号密码\n3. 点击登录按钮',
             '1. 登录成功跳转首页\n2. 显示用户名',
             '测试账号: test_user\n浏览器: Chrome',
@@ -144,7 +145,7 @@ class TestCaseViewSet(viewsets.ModelViewSet):
             ['用例名称', '必填', '用例名称'],
             ['用例说明', '选填', '用例背景与验证目的'],
             ['前置条件', '选填', '执行该用例前需要满足的条件'],
-            ['优先级', '选填', '低/中/高/紧急（也支持P0-P3），默认"中"'],
+            ['优先级', '选填', 'P0/P1/P2/P3（P0最高），兼容中文低/中/高/紧急，默认"P2"'],
             ['测试步骤', '选填', '按行编号填写步骤，多行用换行（Alt+Enter）'],
             ['预期结果', '必填', '步骤执行后预期的结果'],
             ['测试数据来源', '选填', '测试数据、工具、环境资源说明'],
@@ -224,10 +225,10 @@ class TestCaseViewSet(viewsets.ModelViewSet):
                 continue
 
             # 优先级映射（中文/P0-P3/枚举值均支持）
-            priority_raw = _cell_str(row.get('优先级')) or '中'
+            priority_raw = _cell_str(row.get('优先级')) or 'P2'
             priority = PRIORITY_MAP.get(priority_raw, priority_raw)
             if priority not in dict(TestCase.PRIORITY_CHOICES):
-                priority = 'medium'
+                priority = 'P2'
 
             # 测试步骤：按行拆分为列表
             steps_text = _cell_str(row.get('测试步骤'))

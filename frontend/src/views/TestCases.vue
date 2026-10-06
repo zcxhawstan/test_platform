@@ -19,10 +19,13 @@
         </el-form-item>
         <el-form-item label="优先级">
           <el-select v-model="filters.priority" placeholder="请选择" clearable style="width: 120px;">
-            <el-option label="低" value="low" />
-            <el-option label="中" value="medium" />
-            <el-option label="高" value="high" />
-            <el-option label="紧急" value="critical" />
+            <el-option label="P0" value="P0" />
+            <el-option label="P1" value="P1" />
+            <el-option label="P2" value="P2" />
+            <el-option label="P3" value="P3" />
+            
+            
+            
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
@@ -39,22 +42,26 @@
       </el-form>
       
       <el-table :data="testCases" v-loading="loading" border>
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="title" label="用例标题" width="200" />
+        <el-table-column prop="case_number" label="用例编号" width="150">
+          <template #default="{ row }">
+            <span style="font-family: monospace">{{ row.case_number }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="module" label="模块" width="120" />
-        <el-table-column prop="priority" label="优先级" width="100">
+        <el-table-column prop="title" label="用例名称" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="priority" label="优先级" width="90" align="center">
           <template #default="{ row }">
-            <el-tag :type="getPriorityType(row.priority)">{{ getPriorityText(row.priority) }}</el-tag>
+            <el-tag :type="getPriorityType(row.priority)" size="small">{{ getPriorityText(row.priority) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="100">
+        <el-table-column prop="status" label="状态" width="90" align="center">
           <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">{{ getStatusText(row.status) }}</el-tag>
+            <el-tag :type="getStatusType(row.status)" size="small">{{ getStatusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="created_by_name" label="创建人" width="120" />
-        <el-table-column prop="created_at" label="创建时间" width="180" />
-        <el-table-column label="操作" width="200">
+        <el-table-column prop="created_by_name" label="创建人" width="100" />
+        <el-table-column prop="formatted_created_at" label="创建时间" width="170" />
+        <el-table-column label="操作" width="200" align="center">
           <template #default="{ row }">
             <el-button type="primary" size="small" @click="handleView(row)">查看</el-button>
             <el-button type="warning" size="small" @click="handleEdit(row)">编辑</el-button>
@@ -76,11 +83,11 @@
     </el-card>
     
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="800px">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px" :disabled="isView">
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="用例标题" prop="title">
-              <el-input v-model="form.title" />
+            <el-form-item label="用例编号" prop="case_number">
+              <el-input v-model="form.case_number" placeholder="留空自动分配" :disabled="isEdit" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -89,45 +96,45 @@
             </el-form-item>
           </el-col>
         </el-row>
-        
+
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="优先级" prop="priority">
-              <el-select v-model="form.priority">
-                <el-option label="低" value="low" />
-                <el-option label="中" value="medium" />
-                <el-option label="高" value="high" />
-                <el-option label="紧急" value="critical" />
-              </el-select>
+            <el-form-item label="用例名称" prop="title">
+              <el-input v-model="form.title" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="状态" prop="status">
-              <el-select v-model="form.status">
-                <el-option label="草稿" value="draft" />
-                <el-option label="激活" value="active" />
-                <el-option label="归档" value="archived" />
+            <el-form-item label="优先级" prop="priority">
+              <el-select v-model="form.priority">
+                <el-option label="P0" value="P0" />
+                <el-option label="P1" value="P1" />
+                <el-option label="P2" value="P2" />
+                <el-option label="P3" value="P3" />
               </el-select>
             </el-form-item>
           </el-col>
         </el-row>
-        
-        <el-form-item label="用例描述">
+
+        <el-form-item label="用例说明">
           <el-input v-model="form.description" type="textarea" :rows="3" />
         </el-form-item>
-        
+
         <el-form-item label="前置条件">
           <el-input v-model="form.preconditions" type="textarea" :rows="2" />
         </el-form-item>
-        
+
+        <el-form-item label="测试步骤">
+          <el-input v-model="form.stepsText" type="textarea" :rows="4" placeholder="每行一个步骤" />
+        </el-form-item>
+
         <el-form-item label="预期结果" prop="expected_result">
           <el-input v-model="form.expected_result" type="textarea" :rows="3" />
         </el-form-item>
       </el-form>
-      
+
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitLoading" @click="handleSubmit">确定</el-button>
+        <el-button type="primary" :loading="submitLoading" @click="handleSubmit" v-if="!isView">确定</el-button>
       </template>
     </el-dialog>
     
@@ -163,13 +170,15 @@ const filters = reactive({
 
 const form = reactive({
   id: null,
+  case_number: '',
   title: '',
   description: '',
   module: '',
-  priority: 'medium',
+  priority: 'P2',
   status: 'draft',
   preconditions: '',
-  expected_result: ''
+  expected_result: '',
+  stepsText: ''
 })
 
 const rules = {
@@ -215,13 +224,15 @@ const showAddDialog = () => {
   isView.value = false
   Object.assign(form, {
     id: null,
+    case_number: '',
     title: '',
     description: '',
     module: '',
-    priority: 'medium',
+    priority: 'P2',
     status: 'draft',
     preconditions: '',
-    expected_result: ''
+    expected_result: '',
+    stepsText: ''
   })
   dialogVisible.value = true
 }
@@ -229,14 +240,22 @@ const showAddDialog = () => {
 const handleView = (row) => {
   isEdit.value = true
   isView.value = true
-  Object.assign(form, row)
+  Object.assign(form, row, {
+    stepsText: Array.isArray(row.steps)
+      ? row.steps.map(s => typeof s === 'string' ? s : (s.step || '')).join('\n')
+      : ''
+  })
   dialogVisible.value = true
 }
 
 const handleEdit = (row) => {
   isEdit.value = true
   isView.value = false
-  Object.assign(form, row)
+  Object.assign(form, row, {
+    stepsText: Array.isArray(row.steps)
+      ? row.steps.map(s => typeof s === 'string' ? s : (s.step || '')).join('\n')
+      : ''
+  })
   dialogVisible.value = true
 }
 
@@ -248,18 +267,25 @@ const handleSubmit = async () => {
   await formRef.value.validate()
   submitLoading.value = true
   try {
+    // 步骤文本 → 数组；新建时编号空则交由后端自动分配
+    const payload = { ...form }
+    payload.steps = form.stepsText
+      ? form.stepsText.split('\n').map(s => s.trim()).filter(Boolean)
+      : []
+    delete payload.stepsText
+    if (!payload.case_number) delete payload.case_number
     if (isEdit.value) {
-      await updateTestCase(form.id, form)
+      await updateTestCase(form.id, payload)
       ElMessage.success('更新成功')
     } else {
-      await createTestCase(form)
+      await createTestCase(payload)
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
     loadTestCases()
   } catch (error) {
-    console.error('操作失败:', error)
-    ElMessage.error('操作失败')
+    const msg = error?.response?.data
+    ElMessage.error(typeof msg === 'string' ? msg : (msg ? Object.values(msg).flat().join('; ') : '操作失败'))
   } finally {
     submitLoading.value = false
   }
@@ -339,12 +365,14 @@ const handleExport = async () => {
 }
 
 const getPriorityType = (priority) => {
-  const typeMap = { low: 'info', medium: 'warning', high: 'danger', critical: 'danger' }
+  const typeMap = { P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info' }
   return typeMap[priority] || 'info'
 }
 
 const getPriorityText = (priority) => {
-  const textMap = { low: '低', medium: '中', high: '高', critical: '紧急' }
+  // 兼容历史中文/英文枚举值
+  const textMap = { P0: 'P0', P1: 'P1', P2: 'P2', P3: 'P3',
+                    low: 'P3', medium: 'P2', high: 'P1', critical: 'P0' }
   return textMap[priority] || priority
 }
 

@@ -37,7 +37,7 @@ class TestTestCaseCRUD:
     def test_update_test_case_success(self, authenticated_client, test_case_data):
         create_response = authenticated_client.post('/api/testcases/', test_case_data)
         case_id = create_response.data['data']['id']
-        update_data = {'title': '更新后的标题', 'priority': 'critical'}
+        update_data = {'title': '更新后的标题', 'priority': 'P0'}
         response = authenticated_client.patch(f'/api/testcases/{case_id}/', update_data)
         assert response.status_code == 200
         assert response.data['data']['title'] == '更新后的标题'
@@ -80,7 +80,7 @@ class TestTestCaseFiltering:
     
     def test_filter_by_priority(self, authenticated_client, test_case_data):
         authenticated_client.post('/api/testcases/', test_case_data)
-        response = authenticated_client.get('/api/testcases/?priority=high')
+        response = authenticated_client.get('/api/testcases/?priority=P1')
         assert response.status_code == 200
         assert len(response.data['data']) >= 1
     

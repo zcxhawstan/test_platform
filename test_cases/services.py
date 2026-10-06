@@ -75,7 +75,7 @@ class TestCaseService:
             draft=Count('id', filter=Q(status='draft')),
             active=Count('id', filter=Q(status='active')),
             archived=Count('id', filter=Q(status='archived')),
-            high_priority=Count('id', filter=Q(priority='high')),
-            critical_priority=Count('id', filter=Q(priority='critical'))
+            p1_priority=Count('id', filter=Q(priority='P1')),
+            p0_priority=Count('id', filter=Q(priority='P0')),
         )
         return stats

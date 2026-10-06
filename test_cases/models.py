@@ -15,11 +15,12 @@ CASE_NUMBER_PATTERN = re.compile(r'^TC-[A-Z0-9_]+-\d{3,}$')
 
 
 class TestCase(models.Model):
+    # 业内规范：P0(最高/紧急) ~ P3(最低)
     PRIORITY_CHOICES = (
-        ('low', '低'),
-        ('medium', '中'),
-        ('high', '高'),
-        ('critical', '紧急'),
+        ('P0', 'P0'),
+        ('P1', 'P1'),
+        ('P2', 'P2'),
+        ('P3', 'P3'),
     )
 
     STATUS_CHOICES = (
@@ -33,7 +34,7 @@ class TestCase(models.Model):
     title = models.CharField(max_length=200, verbose_name='用例标题')
     description = models.TextField(blank=True, null=True, verbose_name='用例描述')
     module = models.CharField(max_length=100, verbose_name='所属模块')
-    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default='medium', verbose_name='优先级')
+    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default='P2', verbose_name='优先级')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', verbose_name='状态')
     preconditions = models.TextField(blank=True, null=True, verbose_name='前置条件')
     steps = models.JSONField(default=list, verbose_name='测试步骤')
