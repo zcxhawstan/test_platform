@@ -20,20 +20,20 @@
           <el-icon><ElIcons.User /></el-icon>
           <span>用户管理</span>
         </el-menu-item>
-        
-        <el-menu-item index="/testcases">
-          <el-icon><ElIcons.Document /></el-icon>
-          <span>测试用例</span>
-        </el-menu-item>
-        
-        <el-menu-item index="/testplans">
-          <el-icon><ElIcons.Calendar /></el-icon>
-          <span>测试计划</span>
-        </el-menu-item>
 
         <el-menu-item index="/products">
           <el-icon><ElIcons.Platform /></el-icon>
           <span>产品项目</span>
+        </el-menu-item>
+
+        <el-menu-item index="/testcases">
+          <el-icon><ElIcons.Document /></el-icon>
+          <span>测试用例</span>
+        </el-menu-item>
+
+        <el-menu-item index="/testplans">
+          <el-icon><ElIcons.Calendar /></el-icon>
+          <span>测试计划</span>
         </el-menu-item>
 
         <el-menu-item index="/defects">
