@@ -2,7 +2,7 @@
 产品项目管理序列化器
 """
 from rest_framework import serializers
-from .models import Product, Project, Version, VersionTestCase
+from .models import Product, Project, Version, VersionTestCase, TestSet
 
 
 class ProductSerializer(serializers.ModelSerializer):
@@ -55,10 +55,30 @@ class VersionTestCaseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = VersionTestCase
-        fields = ['id', 'version', 'test_case', 'case_number', 'case_title',
+        fields = ['id', 'version', 'test_set', 'scope', 'test_case', 'case_number', 'case_title',
                   'case_module', 'case_priority', 'execution_status', 'note',
                   'added_by', 'added_by_name', 'created_at']
         read_only_fields = ['id', 'added_by', 'created_at']
+
+
+class TestSetSerializer(serializers.ModelSerializer):
+    """子用例集"""
+    created_by_name = serializers.CharField(source='created_by.username', read_only=True)
+    version_name = serializers.CharField(source='version.name', read_only=True)
+    case_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TestSet
+        fields = ['id', 'version', 'version_name', 'name', 'description',
+                  'case_count', 'created_by', 'created_by_name', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_by', 'created_at', 'updated_at']
+
+    def create(self, validated_data):
+        validated_data['created_by'] = self.context['request'].user
+        return super().create(validated_data)
+
+    def get_case_count(self, obj):
+        return obj.set_cases.count()
 
 
 class VersionSerializer(serializers.ModelSerializer):

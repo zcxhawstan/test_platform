@@ -89,3 +89,55 @@ export const getVersionCaseStatistics = (versionId) => {
 export const getTestCaseOptions = (params) => {
   return request({ url: '/api/testcases/', method: 'get', params })
 }
+
+// ------- 子用例集（基线管理） -------
+export const getVersionTestSets = (versionId) => {
+  return request({ url: `/api/products/versions/${versionId}/test_sets/`, method: 'get' })
+}
+
+export const getSetCases = (setId) => {
+  return request({ url: `/api/products/test-sets/${setId}/cases/`, method: 'get' })
+}
+
+export const createTestSet = (data) => {
+  return request({ url: '/api/products/test-sets/', method: 'post', data })
+}
+
+export const deleteTestSet = (id) => {
+  return request({ url: `/api/products/test-sets/${id}/`, method: 'delete' })
+}
+
+export const addCasesToSet = (setId, caseIds) => {
+  return request({
+    url: `/api/products/test-sets/${setId}/add_cases/`,
+    method: 'post', data: { case_ids: caseIds }
+  })
+}
+
+export const removeSetCase = (setId, relationId) => {
+  return request({
+    url: `/api/products/test-sets/${setId}/remove_case/`,
+    method: 'post', data: { relation_id: relationId }
+  })
+}
+
+export const createCaseInVersion = (versionId, data) => {
+  return request({
+    url: `/api/products/versions/${versionId}/create_case_in_version/`,
+    method: 'post', data
+  })
+}
+
+export const createCaseInSet = (setId, data) => {
+  return request({
+    url: `/api/products/test-sets/${setId}/create_case/`,
+    method: 'post', data
+  })
+}
+
+export const syncSetsToBaselineApi = (versionId) => {
+  return request({
+    url: `/api/products/versions/${versionId}/sync_sets_to_baseline/`,
+    method: 'post', data: {}
+  })
+}

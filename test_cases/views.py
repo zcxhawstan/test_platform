@@ -47,7 +47,7 @@ class TestCaseViewSet(viewsets.ModelViewSet):
     serializer_class = TestCaseSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['module', 'priority', 'status']
+    filterset_fields = ['module', 'priority', 'status', 'product', 'project', 'version']
     search_fields = ['title', 'description', 'module', 'case_number']
     ordering_fields = ['created_at', 'priority', 'title', 'case_number']
     ordering = ['-created_at']

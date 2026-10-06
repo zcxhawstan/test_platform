@@ -38,6 +38,13 @@ class TestCase(models.Model):
     preconditions = models.TextField(blank=True, null=True, verbose_name='前置条件')
     steps = models.JSONField(default=list, verbose_name='测试步骤')
     expected_result = models.TextField(verbose_name='预期结果')
+    # 产品/项目/版本维度归属（可空：平台级公共用例不挂任何产品线）
+    product = models.ForeignKey('products.Product', on_delete=models.SET_NULL,
+                                null=True, blank=True, related_name='test_cases', verbose_name='归属产品')
+    project = models.ForeignKey('products.Project', on_delete=models.SET_NULL,
+                                null=True, blank=True, related_name='test_cases', verbose_name='归属项目')
+    version = models.ForeignKey('products.Version', on_delete=models.SET_NULL,
+                                null=True, blank=True, related_name='test_cases', verbose_name='归属版本')
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='test_cases', verbose_name='创建人')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')

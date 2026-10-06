@@ -7,12 +7,13 @@
 """
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import ProductViewSet, ProjectViewSet, VersionViewSet
+from .views import ProductViewSet, ProjectViewSet, VersionViewSet, TestSetViewSet
 
 router = DefaultRouter()
 # 子资源先注册（路由列表按顺序匹配）
 router.register(r'projects', ProjectViewSet, basename='project')
 router.register(r'versions', VersionViewSet, basename='version')
+router.register(r'test-sets', TestSetViewSet, basename='test-set')
 router.register(r'', ProductViewSet, basename='product')
 
 urlpatterns = [
