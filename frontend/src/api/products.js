@@ -141,3 +141,11 @@ export const syncSetsToBaselineApi = (versionId) => {
     method: 'post', data: {}
   })
 }
+
+// 从其他版本基线批量引入用例（版本间同步）
+export const bindVersionCasesFromVersions = (versionId, fromVersionId) => {
+  return request({
+    url: `/api/products/versions/${versionId}/bind_version_cases_from_versions/`,
+    method: 'post', data: { from_version_id: fromVersionId }
+  })
+}
