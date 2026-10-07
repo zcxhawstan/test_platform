@@ -23,7 +23,7 @@ class TestPlanViewSet(viewsets.ModelViewSet):
     serializer_class = TestPlanSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['status']
+    filterset_fields = ['status', 'plan_mode', 'version']
     search_fields = ['name', 'description']
     ordering_fields = ['created_at', 'start_date', 'name']
     ordering = ['-created_at']

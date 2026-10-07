@@ -8,6 +8,40 @@
         </div>
       </template>
 
+      <el-form :inline="true" :model="filters" class="filter-form">
+        <el-form-item label="计划名称">
+          <el-input v-model="filters.search" placeholder="按名称/描述搜索" clearable style="width: 180px"
+                    @keyup.enter="loadTestPlans" @clear="loadTestPlans" />
+        </el-form-item>
+        <el-form-item label="测试类型">
+          <el-select v-model="filters.plan_mode" placeholder="全部" clearable style="width: 130px"
+                     @change="loadTestPlans">
+            <el-option label="手动测试" value="manual" />
+            <el-option label="自动化测试" value="automation" />
+            <el-option label="手动+自动化" value="mixed" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="filters.status" placeholder="全部" clearable style="width: 110px"
+                     @change="loadTestPlans">
+            <el-option label="草稿" value="draft" />
+            <el-option label="进行中" value="active" />
+            <el-option label="已完成" value="completed" />
+            <el-option label="已取消" value="cancelled" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关联版本">
+          <el-cascader v-model="filters.versionPath" :options="versionOptions"
+                       placeholder="全部版本" clearable style="width: 220px"
+                       :props="{ value: 'id', label: 'name', children: 'children' }"
+                       @change="loadTestPlans" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="loadTestPlans">查询</el-button>
+          <el-button @click="resetFilters">重置</el-button>
+        </el-form-item>
+      </el-form>
+
       <el-table :data="testPlans" v-loading="loading" border>
         <el-table-column prop="name" label="计划名称" min-width="150" show-overflow-tooltip />
         <el-table-column label="计划类型" width="110" align="center">
@@ -338,6 +372,8 @@ const versionOptions = ref([])
 
 const pagination = reactive({ page: 1, size: 20, total: 0 })
 
+const filters = reactive({ search: '', plan_mode: '', status: '', versionPath: [] })
+
 const form = reactive({
   id: null, name: '', description: '', status: 'draft', plan_mode: 'manual',
   start_date: '', end_date: '', version: null, versionPath: []
@@ -393,9 +429,16 @@ const loadAutomationTasks = async () => {
 const loadTestPlans = async () => {
   loading.value = true
   try {
-    const res = await getTestPlanList({
+    const params = {
       page: pagination.page, page_size: pagination.size
-    })
+    }
+    if (filters.search) params.search = filters.search
+    if (filters.plan_mode) params.plan_mode = filters.plan_mode
+    if (filters.status) params.status = filters.status
+    if (Array.isArray(filters.versionPath) && filters.versionPath.length === 3) {
+      params.version = filters.versionPath[2]
+    }
+    const res = await getTestPlanList(params)
     testPlans.value = res.data.results
     pagination.total = res.data.count
   } catch (error) {
@@ -403,6 +446,12 @@ const loadTestPlans = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const resetFilters = () => {
+  Object.assign(filters, { search: '', plan_mode: '', status: '', versionPath: [] })
+  pagination.page = 1
+  loadTestPlans()
 }
 
 const showAddDialog = () => {
@@ -663,3 +712,7 @@ onMounted(() => {
   align-items: center;
 }
 </style>
+
+.filter-form {
+  margin-bottom: 16px;
+}
