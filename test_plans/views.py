@@ -86,11 +86,19 @@ class TestPlanViewSet(viewsets.ModelViewSet):
         plan = self.get_object()
         serializer = AddCaseToPlanSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        
-        count = TestPlanService.add_cases_to_plan(plan.id, serializer.validated_data['test_case_ids'])
+
+        try:
+            count = TestPlanService.add_cases_to_plan(
+                plan.id,
+                serializer.validated_data['test_case_ids'],
+                case_type=serializer.validated_data.get('case_type', 'manual'),
+                automation_task_id=serializer.validated_data.get('automation_task_id'),
+            )
+        except ValueError as e:
+            return APIResponse.error(str(e))
         if count is None:
             return APIResponse.error('测试计划不存在', 404)
-        
+
         return APIResponse.success({'count': count}, f'成功添加{count}条用例')
 
     @action(detail=True, methods=['delete'])
@@ -104,20 +112,55 @@ class TestPlanViewSet(viewsets.ModelViewSet):
     def execute_case(self, request, pk=None, case_id=None):
         serializer = ExecuteCaseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        
+
         plan_case = TestPlanService.execute_case(
             pk, case_id,
             serializer.validated_data['execution_status'],
             serializer.validated_data.get('actual_result', ''),
             request.user
         )
-        
+
         if not plan_case:
             return APIResponse.error('用例不存在', 404)
-        
+
         return APIResponse.success({'plan_case_id': plan_case.id}, '用例执行成功')
 
-    @action(detail=False, methods=['get'])
-    def statistics(self, request):
+    # ------------------------------------------------------------------
+    # 计划级：执行分流 / 结果同步 / 统计聚合 / 报告
+    # ------------------------------------------------------------------
+    @action(detail=True, methods=['post'])
+    def execute(self, request, pk=None):
+        """执行计划：手动项待人工记录，自动化项触发绑定的自动化任务"""
+        result = TestPlanService.execute_plan(pk, request.user)
+        if result is None:
+            return APIResponse.error('测试计划不存在', 404)
+        return APIResponse.success(result, '计划已启动：自动化任务已触发，手动用例请在列表中逐条记录结果')
+
+    @action(detail=True, methods=['post'])
+    def sync_results(self, request, pk=None):
+        """同步自动化执行结果到计划（前端轮询）"""
+        result = TestPlanService.sync_automation_results(pk)
+        if result is None:
+            return APIResponse.error('测试计划不存在', 404)
+        return APIResponse.success(result)
+
+    @action(detail=True, methods=['get'])
+    def statistics(self, request, pk=None):
+        """单计划结果聚合统计（手动+自动化统一）"""
+        stats = TestPlanService.plan_statistics(pk)
+        if stats is None:
+            return APIResponse.error('测试计划不存在', 404)
+        return APIResponse.success(stats)
+
+    @action(detail=True, methods=['get'])
+    def report(self, request, pk=None):
+        """生成计划测试报告"""
+        report = TestPlanService.generate_report(pk)
+        if report is None:
+            return APIResponse.error('测试计划不存在', 404)
+        return APIResponse.success(report)
+
+    @action(detail=False, methods=['get'], url_path='overview')
+    def overview(self, request):
         stats = TestPlanService.get_statistics()
         return APIResponse.success(stats, '统计数据获取成功')

@@ -105,6 +105,6 @@ class TestPlanStatistics:
     
     def test_get_statistics(self, authenticated_client, test_plan_data):
         authenticated_client.post('/api/testplans/', test_plan_data)
-        response = authenticated_client.get('/api/testplans/statistics/')
+        response = authenticated_client.get('/api/testplans/overview/')
         assert response.status_code == 200
         assert 'total' in response.data['data']

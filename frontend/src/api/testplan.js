@@ -55,15 +55,47 @@ export const executeCase = (planId, caseId, data) => {
 
 export const getTestPlanStatistics = () => {
   return request({
-    url: '/api/testplans/statistics/',
+    url: '/api/testplans/overview/',
     method: 'get'
   })
 }
 
+// 计划编排：添加用例（手动/自动化 + 绑定自动化任务）
 export const addCasesToPlan = (planId, data) => {
   return request({
     url: `/api/testplans/${planId}/add_cases/`,
-    method: 'post',
-    data
+    method: 'post', data
+  })
+}
+
+// 执行计划（自动化项触发，手动项待人工记录）
+export const executePlan = (planId) => {
+  return request({
+    url: `/api/testplans/${planId}/execute/`,
+    method: 'post', data: {}
+  })
+}
+
+// 同步自动化执行结果（前端轮询）
+export const syncPlanResults = (planId) => {
+  return request({
+    url: `/api/testplans/${planId}/sync_results/`,
+    method: 'post', data: {}
+  })
+}
+
+// 单计划统计（手动+自动化聚合）
+export const getPlanStatistics = (planId) => {
+  return request({
+    url: `/api/testplans/${planId}/statistics/`,
+    method: 'get'
+  })
+}
+
+// 计划测试报告
+export const getPlanReport = (planId) => {
+  return request({
+    url: `/api/testplans/${planId}/report/`,
+    method: 'get'
   })
 }
