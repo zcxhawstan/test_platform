@@ -9,33 +9,44 @@
       </template>
 
       <el-table :data="testPlans" v-loading="loading" border>
-        <el-table-column prop="name" label="计划名称" min-width="160" show-overflow-tooltip />
-        <el-table-column label="关联版本" width="170">
+        <el-table-column prop="name" label="计划名称" min-width="150" show-overflow-tooltip />
+        <el-table-column label="计划类型" width="110" align="center">
           <template #default="{ row }">
-            <span v-if="row.product_name">{{ row.product_name }} / {{ row.version_name }}</span>
+            <el-tag v-if="row.manual_count > 0 && row.automation_count > 0" size="small" type="warning">手动+自动</el-tag>
+            <el-tag v-else-if="row.automation_count > 0" size="small" type="danger">自动化</el-tag>
+            <el-tag v-else-if="row.manual_count > 0" size="small" type="primary">手动</el-tag>
+            <el-tag v-else size="small" type="info" effect="plain">未编排</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="用例构成" width="140" align="center">
+          <template #default="{ row }">
+            <span style="font-size: 12px">
+              <span style="color: #409EFF">手动 {{ row.manual_count }}</span> /
+              <span style="color: #E6A23C">自动 {{ row.automation_count }}</span>
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="关联版本" width="150">
+          <template #default="{ row }">
+            <span v-if="row.product_name" style="font-size: 12px">{{ row.product_name }} / {{ row.version_name }}</span>
             <span v-else style="color: #909399">-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="90" align="center">
+        <el-table-column prop="status" label="状态" width="85" align="center">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)" size="small">{{ getStatusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="cases_count" label="用例" width="70" align="center" />
-        <el-table-column prop="passed_count" label="通过" width="70" align="center">
+        <el-table-column label="通过/失败/未执行" width="130" align="center">
           <template #default="{ row }">
-            <span style="color: #67C23A">{{ row.passed_count }}</span>
+            <span style="color: #67C23A">{{ row.passed_count }}</span> /
+            <span style="color: #F56C6C">{{ row.failed_count }}</span> /
+            <span style="color: #909399">{{ row.not_run_count }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="failed_count" label="失败" width="70" align="center">
-          <template #default="{ row }">
-            <span style="color: #F56C6C">{{ row.failed_count }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="not_run_count" label="未执行" width="80" align="center" />
-        <el-table-column prop="created_by_name" label="创建人" width="90" />
-        <el-table-column prop="start_date" label="起止日期" width="180">
-          <template #default="{ row }">{{ row.start_date }} ~ {{ row.end_date }}</template>
+        <el-table-column prop="created_by_name" label="创建人" width="85" />
+        <el-table-column prop="start_date" label="起止日期" width="170">
+          <template #default="{ row }"><span style="font-size: 12px">{{ row.start_date }} ~ {{ row.end_date }}</span></template>
         </el-table-column>
         <el-table-column label="操作" width="280" align="center">
           <template #default="{ row }">
@@ -64,6 +75,16 @@
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="计划名称" prop="name">
           <el-input v-model="form.name" />
+        </el-form-item>
+        <el-form-item label="测试类型" prop="plan_mode">
+          <el-radio-group v-model="form.plan_mode">
+            <el-radio-button value="manual">手动测试</el-radio-button>
+            <el-radio-button value="automation">自动化测试</el-radio-button>
+            <el-radio-button value="mixed">手动+自动化</el-radio-button>
+          </el-radio-group>
+          <div style="font-size: 12px; color: #909399; margin-top: 4px; width: 100%">
+            决定添加用例时的默认类型：手动=人工逐条记录结果；自动化=绑定自动化任务由平台执行；混合=两者皆有
+          </div>
         </el-form-item>
         <el-form-item label="计划描述">
           <el-input v-model="form.description" type="textarea" :rows="3" />
@@ -108,13 +129,18 @@
     <!-- 计划详情 -->
     <el-dialog v-model="detailVisible" :title="`计划详情 - ${currentPlan.name || ''}`" width="1080px">
       <el-descriptions :column="3" border size="small">
+        <el-descriptions-item label="测试类型">
+          <el-tag size="small" :type="planModeTagType(currentPlan.plan_mode)">
+            {{ currentPlan.plan_mode_display || planModeText(currentPlan.plan_mode) }}
+          </el-tag>
+        </el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="getStatusType(currentPlan.status)" size="small">{{ getStatusText(currentPlan.status) }}</el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="关联版本">
           {{ currentPlan.product_name ? `${currentPlan.product_name} / ${currentPlan.version_name}` : '-' }}
         </el-descriptions-item>
-        <el-descriptions-item label="起止日期">{{ currentPlan.start_date }} ~ {{ currentPlan.end_date }}</el-descriptions-item>
+        <el-descriptions-item label="起止日期" :span="2">{{ currentPlan.start_date }} ~ {{ currentPlan.end_date }}</el-descriptions-item>
       </el-descriptions>
 
       <!-- 聚合统计 -->
@@ -313,7 +339,7 @@ const versionOptions = ref([])
 const pagination = reactive({ page: 1, size: 20, total: 0 })
 
 const form = reactive({
-  id: null, name: '', description: '', status: 'draft',
+  id: null, name: '', description: '', status: 'draft', plan_mode: 'manual',
   start_date: '', end_date: '', version: null, versionPath: []
 })
 
@@ -382,7 +408,7 @@ const loadTestPlans = async () => {
 const showAddDialog = () => {
   isEdit.value = false
   Object.assign(form, {
-    id: null, name: '', description: '', status: 'draft',
+    id: null, name: '', description: '', status: 'draft', plan_mode: 'manual',
     start_date: '', end_date: '', version: null, versionPath: []
   })
   dialogVisible.value = true
@@ -402,6 +428,7 @@ const handleSubmit = async () => {
   try {
     const submitData = {
       name: form.name, description: form.description, status: form.status,
+      plan_mode: form.plan_mode,
       start_date: form.start_date, end_date: form.end_date,
       version: Array.isArray(form.versionPath) && form.versionPath.length === 3
         ? form.versionPath[2] : form.version
@@ -495,7 +522,10 @@ const showReport = async () => {
 // ------- 用例编排 -------
 const showAddCaseDialog = () => {
   caseSearch.value = ''
-  addCaseForm.case_type = 'manual'
+  // 默认用例类型跟随计划的测试类型声明
+  const mode = currentPlan.value.plan_mode || 'manual'
+  addCaseForm.case_type = mode === 'automation' ? 'automation'
+    : (mode === 'mixed' ? 'manual' : mode)
   addCaseForm.automation_task_id = null
   loadAvailableCases()
   loadAutomationTasks()
@@ -583,6 +613,12 @@ const handleExecuteSubmit = async () => {
 }
 
 // ------- 展示辅助 -------
+const planModeText = (mode) => (
+  { manual: '手动测试', automation: '自动化测试', mixed: '手动+自动化' }[mode] || '手动测试')
+
+const planModeTagType = (mode) => (
+  { manual: 'primary', automation: 'danger', mixed: 'warning' }[mode] || 'primary')
+
 const getStatusType = (status) => {
   const typeMap = { draft: 'info', active: 'warning', completed: 'success', cancelled: 'danger' }
   return typeMap[status] || 'info'

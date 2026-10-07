@@ -36,7 +36,10 @@ class TestPlanSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.username', read_only=True)
     version_name = serializers.SerializerMethodField()
     product_name = serializers.SerializerMethodField()
+    plan_mode_display = serializers.CharField(source='get_plan_mode_display', read_only=True)
     cases_count = serializers.SerializerMethodField()
+    manual_count = serializers.SerializerMethodField()
+    automation_count = serializers.SerializerMethodField()
     passed_count = serializers.SerializerMethodField()
     failed_count = serializers.SerializerMethodField()
     not_run_count = serializers.SerializerMethodField()
@@ -45,10 +48,12 @@ class TestPlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = TestPlan
         fields = [
-            'id', 'name', 'description', 'status', 'start_date', 'end_date',
+            'id', 'name', 'description', 'status', 'plan_mode', 'plan_mode_display',
+            'start_date', 'end_date',
             'version', 'version_name', 'product_name',
             'created_by', 'created_by_name', 'created_at', 'updated_at',
-            'cases_count', 'passed_count', 'failed_count', 'not_run_count', 'running_count'
+            'cases_count', 'manual_count', 'automation_count',
+            'passed_count', 'failed_count', 'not_run_count', 'running_count'
         ]
         read_only_fields = ['id', 'created_by', 'created_at', 'updated_at']
 
@@ -62,6 +67,12 @@ class TestPlanSerializer(serializers.ModelSerializer):
 
     def get_cases_count(self, obj):
         return obj.plan_cases.count()
+
+    def get_manual_count(self, obj):
+        return obj.plan_cases.filter(case_type='manual').count()
+
+    def get_automation_count(self, obj):
+        return obj.plan_cases.filter(case_type='automation').count()
 
     def get_passed_count(self, obj):
         return obj.plan_cases.filter(execution_status='passed').count()

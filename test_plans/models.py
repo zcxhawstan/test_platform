@@ -19,6 +19,13 @@ class TestPlan(models.Model):
     name = models.CharField(max_length=200, verbose_name='计划名称')
     description = models.TextField(blank=True, null=True, verbose_name='计划描述')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', verbose_name='状态')
+    # 计划的测试类型声明：手动 / 自动化 / 混合（决定编排时的默认用例类型与执行侧重点）
+    PLAN_MODE_CHOICES = (
+        ('manual', '手动测试'),
+        ('automation', '自动化测试'),
+        ('mixed', '手动+自动化'),
+    )
+    plan_mode = models.CharField(max_length=20, choices=PLAN_MODE_CHOICES, default='manual', verbose_name='测试类型')
     start_date = models.DateField(verbose_name='开始日期')
     end_date = models.DateField(verbose_name='结束日期')
     # 计划可关联产品版本（版本级测试计划）
