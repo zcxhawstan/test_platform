@@ -12,7 +12,7 @@ User = get_user_model()
 
 
 class ScriptNamingTest(DjangoTestCase):
-    """命名约定的双向映射"""
+    """命名约定的双向映射（统一规范：模块仅大写字母/数字/下划线）"""
 
     def test_case_number_to_script_name(self):
         assert TestCase.case_number_to_script_name('TC-LANE-001') == 'test_tc_lane_001.py'
@@ -24,6 +24,26 @@ class ScriptNamingTest(DjangoTestCase):
         # 非约定命名返回空
         assert TestCase.script_to_case_number_candidates('test_login.py') == []
         assert TestCase.script_to_case_number_candidates('utils.py') == []
+
+    def test_round_trip_strict_reversible(self):
+        """编号→脚本→编号 round-trip 严格可逆（统一规范后无歧义）"""
+        for cn in ['TC-LANE-001', 'TC-GPU_SMI-010', 'TC-MOD1-001', 'TC-C2C_SYS-001']:
+            script = TestCase.case_number_to_script_name(cn)
+            assert TestCase.script_to_case_number_candidates(script) == [cn], \
+                f'{cn} round-trip 不一致'
+
+    def test_old_format_with_hyphen_module_rejected(self):
+        """旧格式（模块段含连字符）不再支持——统一规范"""
+        try:
+            TestCase.validate_case_number('TC-C2C-SYS-001')
+            raise AssertionError('旧格式应被拒绝')
+        except ValueError:
+            pass
+        try:
+            TestCase.validate_case_number('TC-PCIE-BW-001')
+            raise AssertionError('旧格式应被拒绝')
+        except ValueError:
+            pass
 
 
 class MockSSH:

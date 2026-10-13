@@ -10,7 +10,10 @@ from django.db import IntegrityError
 
 User = get_user_model()
 
-# 业内通用用例编号规范：TC-<模块标识>-<3位以上序号>，如 TC-LANE-001
+# 平台统一用例编号规范（与脚本自动匹配约定严格一致）：
+#   TC-<模块>-<3位以上序号>，模块仅允许大写字母/数字/下划线，如 TC-LANE-001
+# 对应脚本：test_ + 编号小写 + 连字符转下划线 + .py，如 test_tc_lane_001.py
+# 注意：模块段不允许连字符（否则无法反解回编号）
 CASE_NUMBER_PATTERN = re.compile(r'^TC-[A-Z0-9_]+-\d{3,}$')
 
 
@@ -73,11 +76,12 @@ class TestCase(models.Model):
         """编号格式校验：TC-<模块>-<3位以上序号>"""
         if not case_number or not CASE_NUMBER_PATTERN.match(case_number):
             raise ValueError(
-                f'用例编号格式不合法: {case_number}，应为 TC-<模块标识>-<序号(至少3位)> 形式，如 TC-LANE-001')
+                f'用例编号格式不合法: {case_number}，统一规范为 TC-<模块>-<序号(至少3位)>，'
+                f'模块仅允许大写字母/数字/下划线，如 TC-LANE-001')
 
     @staticmethod
     def case_number_to_script_name(case_number):
-        """编号 → pytest脚本文件名（约定映射）
+        """编号 → pytest脚本文件名（平台统一约定）
 
         TC-LANE-001 → test_tc_lane_001.py
         （pytest只自动发现 test_*.py / *_test.py，所以约定加 test_ 前缀；
@@ -95,13 +99,12 @@ class TestCase(models.Model):
         match = _re.match(r'^test_tc_(.+)\.py$', script_name)
         if not match:
             return []
-        # tc_lane_001 → 按最后一个下划线拆模块与序号，重组标准编号
+        # tc_lane_001 → 按最后一个下划线拆模块与序号，重组统一编号
         parts = match.group(1).rsplit('_', 1)
         if len(parts) != 2 or not parts[1].isdigit():
             return []
         module, seq = parts
-        # 模块段内的下划线还原为连字符（TC-C2C_SYS→tc_c2c_sys 则还原为 C2C-SYS）
-        return [f'TC-{module.replace("_", "-").upper()}-{seq}']
+        return [f'TC-{module.upper()}-{seq}']
 
     @classmethod
     def next_case_number(cls, module):

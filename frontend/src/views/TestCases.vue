@@ -155,7 +155,7 @@
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item label="用例编号" prop="case_number">
-              <el-input v-model="form.case_number" placeholder="留空自动分配" :disabled="isEdit" />
+              <el-input v-model="form.case_number" placeholder="留空自动分配，如 TC-LANE-001" :disabled="isEdit" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -214,7 +214,7 @@
           <el-input v-model="versionCaseForm.title" />
         </el-form-item>
         <el-form-item label="用例编号">
-          <el-input v-model="versionCaseForm.case_number" placeholder="留空自动分配" />
+          <el-input v-model="versionCaseForm.case_number" placeholder="留空自动分配，如 TC-LANE-001" />
         </el-form-item>
         <el-form-item label="模块">
           <el-input v-model="versionCaseForm.module" placeholder="留空默认用产品编码" />
