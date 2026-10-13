@@ -193,6 +193,13 @@
         <el-form-item label="预期结果" prop="expected_result">
           <el-input v-model="form.expected_result" type="textarea" :rows="3" />
         </el-form-item>
+        <el-form-item label="自动化脚本">
+          <el-input v-model="form.automation_script"
+                    placeholder="仓库相对路径，如 tests/test_tc_lane_001.py（留空可用「脚本自动匹配」生成）" />
+          <div class="form-tip">
+            命名约定：TC-LANE-001 → test_tc_lane_001.py（编号小写、连字符转下划线、加 test_ 前缀）
+          </div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -436,7 +443,7 @@ const fileInput = ref()
 
 const form = reactive({
   id: null, case_number: '', title: '', description: '', module: '',
-  priority: 'P2', status: 'draft', preconditions: '', expected_result: '', stepsText: ''
+  priority: 'P2', status: 'draft', preconditions: '', expected_result: '', stepsText: '', automation_script: ''
 })
 
 const rules = {
@@ -455,7 +462,7 @@ const showAddDialog = () => {
   isView.value = false
   Object.assign(form, {
     id: null, case_number: '', title: '', description: '', module: '',
-    priority: 'P2', status: 'draft', preconditions: '', expected_result: '', stepsText: ''
+    priority: 'P2', status: 'draft', preconditions: '', expected_result: '', stepsText: '', automation_script: ''
   })
   dialogVisible.value = true
 }

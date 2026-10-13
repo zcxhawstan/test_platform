@@ -18,7 +18,7 @@ class TestCaseSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'case_number', 'title', 'description', 'module', 'priority', 'status',
             'preconditions', 'steps', 'expected_result',
-            'product', 'project', 'version', 'created_by',
+            'product', 'project', 'version', 'automation_script', 'created_by',
             'created_by_name', 'created_at', 'formatted_created_at', 'updated_at', 'formatted_updated_at'
         ]
         read_only_fields = ['id', 'created_by', 'created_at', 'updated_at']

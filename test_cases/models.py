@@ -46,6 +46,10 @@ class TestCase(models.Model):
                                 null=True, blank=True, related_name='test_cases', verbose_name='归属项目')
     version = models.ForeignKey('products.Version', on_delete=models.SET_NULL,
                                 null=True, blank=True, related_name='test_cases', verbose_name='归属版本')
+    # 关联的pytest脚本（执行机仓库内相对路径，如 tests/test_tc_lane_001.py）
+    # 匹配约定：脚本文件名 = test_ + case_number小写（TC-LANE-001 → test_tc_lane_001.py）
+    automation_script = models.CharField(max_length=500, blank=True, null=True,
+                                         verbose_name='关联脚本路径')
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='test_cases', verbose_name='创建人')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
@@ -70,6 +74,34 @@ class TestCase(models.Model):
         if not case_number or not CASE_NUMBER_PATTERN.match(case_number):
             raise ValueError(
                 f'用例编号格式不合法: {case_number}，应为 TC-<模块标识>-<序号(至少3位)> 形式，如 TC-LANE-001')
+
+    @staticmethod
+    def case_number_to_script_name(case_number):
+        """编号 → pytest脚本文件名（约定映射）
+
+        TC-LANE-001 → test_tc_lane_001.py
+        （pytest只自动发现 test_*.py / *_test.py，所以约定加 test_ 前缀；
+        编号中的连字符转下划线、统一小写）
+        """
+        return 'test_' + case_number.lower().replace('-', '_') + '.py'
+
+    @staticmethod
+    def script_to_case_number_candidates(script_name):
+        """脚本文件名 → 候选用例编号列表（反向映射，用于导入仓库脚本批量建用例）
+
+        test_tc_lane_001.py → ['TC-LANE-001']
+        """
+        import re as _re
+        match = _re.match(r'^test_tc_(.+)\.py$', script_name)
+        if not match:
+            return []
+        # tc_lane_001 → 按最后一个下划线拆模块与序号，重组标准编号
+        parts = match.group(1).rsplit('_', 1)
+        if len(parts) != 2 or not parts[1].isdigit():
+            return []
+        module, seq = parts
+        # 模块段内的下划线还原为连字符（TC-C2C_SYS→tc_c2c_sys 则还原为 C2C-SYS）
+        return [f'TC-{module.replace("_", "-").upper()}-{seq}']
 
     @classmethod
     def next_case_number(cls, module):

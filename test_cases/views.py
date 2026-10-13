@@ -327,3 +327,120 @@ class TestCaseViewSet(viewsets.ModelViewSet):
         from .services import TestCaseService
         stats = TestCaseService.get_statistics()
         return APIResponse.success(stats, '统计数据获取成功')
+
+    # ------------------------------------------------------------------
+    # 用例-脚本自动匹配（pytest命名规范约定）
+    # ------------------------------------------------------------------
+    @action(detail=False, methods=['post'])
+    def match_scripts(self, request):
+        """按命名约定在执行机用例仓库中批量匹配脚本并回写用例
+
+        约定：TC-LANE-001 → 仓库内 test_tc_lane_001.py（任意子目录）
+        入参：environment_id（执行机环境）、git_repo（仓库地址，用于定位已克隆目录）
+        可选：case_ids（不传则匹配全部无automation_script的用例）
+
+        返回：matched（成功回写）/ already（已有路径跳过）/ missing（仓库无此脚本）
+        / ambiguous（多候选取第一个）+ 每类的用例编号明细
+        """
+        import re as _re
+        from automation.models import Environment
+        from automation.services import SSHService, GitService
+        from .script_match import ScriptMatchService
+
+        environment_id = request.data.get('environment_id')
+        git_repo = request.data.get('git_repo', '')
+        case_ids = request.data.get('case_ids', [])
+        overwrite = bool(request.data.get('overwrite', False))
+
+        if not environment_id:
+            return APIResponse.error('请提供 environment_id（执行机环境）')
+        try:
+            environment = Environment.objects.get(id=environment_id)
+        except Environment.DoesNotExist:
+            return APIResponse.error('执行机环境不存在')
+
+        if not (environment.executor_ip and environment.executor_username):
+            return APIResponse.error('该环境未配置执行机SSH信息，无法匹配脚本')
+
+        # 无git_repo时按"该环境全部任务中出现过的仓库"也不合理——必须明确
+        if not git_repo:
+            return APIResponse.error('请提供 git_repo（用例仓库地址，用于在执行机定位仓库目录）')
+
+        # 初次先同步仓库（确保脚本是最新的），失败不阻断（目录已存在则继续匹配）
+        git_service = GitService(environment, execution=None)
+        ssh = SSHService(environment=environment, execution=None)
+        try:
+            if not ssh.connect():
+                return APIResponse.error('无法连接执行机，请检查SSH配置')
+
+            repo_name = git_repo.rstrip('/').split('/')[-1].replace('.git', '')
+            repo_root = f'/opt/automation/repos/{repo_name}'
+            # 确保仓库存在（不存在则克隆，存在则pull）
+            ls_ok, _, ls_err = ssh.execute_command(f'ls -d {repo_root}/.git')
+            if not ls_ok:
+                clone_cmd = f'git clone {git_repo} {repo_root}'
+                ssh.execute_command(clone_cmd)
+            else:
+                ssh.execute_command(f'cd {repo_root} && git pull')
+
+            # 待匹配用例集
+            qs = TestCase.objects.all()
+            if case_ids:
+                qs = qs.filter(id__in=case_ids)
+            elif not overwrite:
+                qs = qs.filter(automation_script__isnull=True) | \
+                     qs.filter(automation_script='')
+            case_numbers = list(qs.values_list('case_number', flat=True))
+            if not case_numbers:
+                return APIResponse.success({'matched': {}, 'missing': [], 'ambiguous': {}},
+                                          '没有待匹配的用例')
+
+            result = ScriptMatchService.match_cases(ssh, repo_root, case_numbers)
+
+            # 回写
+            updated = 0
+            for cn, rel in result['matched'].items():
+                TestCase.objects.filter(case_number=cn).update(automation_script=rel)
+                updated += 1
+
+            msg = (f'匹配成功{len(result["matched"])}条'
+                   + (f'，未找到{len(result["missing"])}条' if result['missing'] else '')
+                   + (f'，多候选取第一个{len(result["ambiguous"])}条' if result['ambiguous'] else ''))
+            return APIResponse.success({
+                'matched': result['matched'],
+                'missing': result['missing'],
+                'ambiguous': result['ambiguous'],
+                'scanned_root': repo_root,
+            }, msg)
+        finally:
+            ssh.close()
+
+    @action(detail=True, methods=['get'])
+    def script_candidates(self, request, pk=None):
+        """查看单个用例在仓库中的候选脚本（多候选时人工确认）"""
+        from automation.models import Environment
+        from automation.services import SSHService
+        from .script_match import ScriptMatchService
+
+        environment_id = request.query_params.get('environment_id')
+        git_repo = request.query_params.get('git_repo', '')
+        if not environment_id or not git_repo:
+            return APIResponse.error('需要 environment_id 与 git_repo 参数')
+        try:
+            environment = Environment.objects.get(id=environment_id)
+        except Environment.DoesNotExist:
+            return APIResponse.error('环境不存在')
+
+        case = self.get_object()
+        repo_name = git_repo.rstrip('/').split('/')[-1].replace('.git', '')
+        repo_root = f'/opt/automation/repos/{repo_name}'
+
+        ssh = SSHService(environment=environment, execution=None)
+        try:
+            if not ssh.connect():
+                return APIResponse.error('无法连接执行机')
+            _, cands, err = ScriptMatchService.find_script_by_case_number(
+                ssh, repo_root, case.case_number)
+            return APIResponse.success({'candidates': cands or [], 'error': err})
+        finally:
+            ssh.close()

@@ -184,6 +184,43 @@ class AutomationTaskViewSet(viewsets.ModelViewSet):
         return APIResponse.success(message='任务删除成功')
     
     @action(detail=True, methods=['post'])
+    def build_script_path_from_cases(self, request, pk=None):
+        """按任务选中的用例集，用已匹配的脚本路径重算 script_path
+
+        入参：case_ids（用例ID列表）
+        逻辑：取各用例的 automation_script（仓库相对路径）拼为pytest路径表达式，
+        未匹配脚本的用例报告出来
+        """
+        task = self.get_object()
+        case_ids = request.data.get('case_ids', [])
+        if not case_ids:
+            return APIResponse.error('请提供 case_ids')
+
+        from test_cases.models import TestCase
+        cases = TestCase.objects.filter(id__in=case_ids)
+        missing, paths = [], []
+        for case in cases:
+            if case.automation_script:
+                paths.append(case.automation_script)
+            else:
+                missing.append(case.case_number)
+
+        if not paths:
+            return APIResponse.error(
+                '所选用例均未匹配到脚本路径，请先在用例页执行"脚本自动匹配"')
+
+        # pytest多路径以空格分隔（script_path最终拼入命令已做quote）
+        new_script_path = ' '.join(paths)
+        task.script_path = new_script_path
+        task.save(update_fields=['script_path', 'updated_at'])
+
+        return APIResponse.success(
+            {'script_path': new_script_path, 'matched_count': len(paths),
+             'missing': missing},
+            f'已按{len(paths)}个用例的脚本重算路径'
+            + (f'（{len(missing)}条未匹配，编号：{", ".join(missing[:10])}）' if missing else ''))
+
+    @action(detail=True, methods=['post'])
     def execute(self, request, pk=None):
         """执行任务"""
         task = self.get_object()
