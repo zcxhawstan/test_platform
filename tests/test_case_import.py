@@ -61,7 +61,7 @@ class TestImportExcel(ImportAndNumberTestBase):
         assert cases.count() == 2
         first = cases.first()
         # 编号自动分配且符合业内规范
-        assert first.case_number == 'TC-C2C_SYS-001'
+        assert first.case_number == 'test_c2c_sys_001.py'
         # 创建人自动取登录用户
         assert first.created_by == self.user
         # 优先级中文映射
@@ -73,15 +73,15 @@ class TestImportExcel(ImportAndNumberTestBase):
     def test_import_explicit_number_conflict_rejected(self):
         """填写编号：与已有冲突的行失败并报行号，其余行正常"""
         client = self._login()
-        f1 = build_excel([['mod1', 'TC-MOD1-001', '用例A', '', '', '', '', '结果', '']])
+        f1 = build_excel([['mod1', 'test_mod1_001.py', '用例A', '', '', '', '', '结果', '']])
         resp = client.post(reverse('testcase-import-excel'),
                            {'file': f1}, format='multipart')
         assert resp.status_code == 200
 
         # 同编号再导入 → 该行失败
         f2 = build_excel([
-            ['mod1', 'TC-MOD1-001', '用例B', '', '', '', '', '结果', ''],
-            ['mod1', 'TC-MOD1-002', '用例C', '', '', '', '', '结果', ''],
+            ['mod1', 'test_mod1_001.py', '用例B', '', '', '', '', '结果', ''],
+            ['mod1', 'test_mod1_002.py', '用例C', '', '', '', '', '结果', ''],
         ])
         resp = client.post(reverse('testcase-import-excel'),
                            {'file': f2}, format='multipart')
@@ -89,7 +89,7 @@ class TestImportExcel(ImportAndNumberTestBase):
         assert data['count'] == 1
         assert len(data['errors']) == 1
         assert data['errors'][0]['row'] == 2  # Excel行号（含表头）
-        assert 'TC-MOD1-001' in data['errors'][0]['reason']
+        assert 'test_mod1_001.py' in data['errors'][0]['reason']
 
     def test_import_bad_number_format(self):
         """编号格式不合法报错"""
@@ -112,7 +112,7 @@ class TestImportExcel(ImportAndNumberTestBase):
         client.post(reverse('testcase-import-excel'), {'file': f1}, format='multipart')
         numbers = list(TestCase.objects.filter(module='lane')
                        .order_by('case_number').values_list('case_number', flat=True))
-        assert numbers == ['TC-LANE-001', 'TC-LANE-002', 'TC-LANE-003']
+        assert numbers == ['test_lane_001.py', 'test_lane_002.py', 'test_lane_003.py']
 
     def test_template_download_and_roundtrip(self):
         """模板下载 → 回环导入验证"""
@@ -128,13 +128,13 @@ class TestImportExcel(ImportAndNumberTestBase):
         assert wb.sheetnames[0] == '测试用例'
         assert wb.sheetnames[1] == '填写说明'
 
-        # 模板回环导入：示例行应成功导入（编号TC-DEMO-001）
+        # 模板回环导入：示例行应成功导入（编号test_demo_001.py）
         bio.seek(0)
         resp = client.post(reverse('testcase-import-excel'),
                            {'file': bio}, format='multipart')
         assert resp.status_code == 200
         assert resp.json()['data']['count'] == 1
-        assert TestCase.objects.filter(case_number='TC-DEMO-001').exists()
+        assert TestCase.objects.filter(case_number='test_demo_001.py').exists()
 
 
 class TestCaseNumberRules(ImportAndNumberTestBase):
@@ -147,27 +147,27 @@ class TestCaseNumberRules(ImportAndNumberTestBase):
                            {'title': '用例X', 'module': 'gpu',
                             'expected_result': 'ok'}, format='json')
         assert resp.status_code in (200, 201)
-        assert TestCase.objects.get(title='用例X').case_number == 'TC-GPU-001'
+        assert TestCase.objects.get(title='用例X').case_number == 'test_gpu_001.py'
 
     def test_create_with_explicit_unique_number(self):
         """创建传唯一编号 → 使用传入值"""
         client = self._login()
         resp = client.post(reverse('testcase-list'),
                            {'title': '用例Y', 'module': 'gpu',
-                            'case_number': 'TC-GPU-100', 'expected_result': 'ok'},
+                            'case_number': 'test_gpu_100.py', 'expected_result': 'ok'},
                            format='json')
         assert resp.status_code in (200, 201)
-        assert TestCase.objects.get(title='用例Y').case_number == 'TC-GPU-100'
+        assert TestCase.objects.get(title='用例Y').case_number == 'test_gpu_100.py'
 
     def test_create_duplicate_number_rejected(self):
         """创建传重复编号 → 拒绝"""
         client = self._login()
         client.post(reverse('testcase-list'),
                     {'title': 'A1', 'module': 'gpu',
-                     'case_number': 'TC-GPU-200', 'expected_result': 'ok'}, format='json')
+                     'case_number': 'test_gpu_200.py', 'expected_result': 'ok'}, format='json')
         resp = client.post(reverse('testcase-list'),
                            {'title': 'A2', 'module': 'gpu',
-                            'case_number': 'TC-GPU-200', 'expected_result': 'ok'},
+                            'case_number': 'test_gpu_200.py', 'expected_result': 'ok'},
                            format='json')
         assert resp.status_code == 400
         assert '已存在' in str(resp.content, encoding='utf-8')
@@ -181,16 +181,16 @@ class TestCaseNumberRules(ImportAndNumberTestBase):
         case_id = TestCase.objects.get(title='B1').id
         # 改成合法新编号
         resp = client.patch(reverse('testcase-detail', args=[case_id]),
-                            {'case_number': 'TC-GPU-300'}, format='json')
+                            {'case_number': 'test_gpu_300.py'}, format='json')
         assert resp.status_code == 200
         # 改成与他人冲突
         client.post(reverse('testcase-list'),
                     {'title': 'C1', 'module': 'gpu',
-                     'case_number': 'TC-GPU-301', 'expected_result': 'ok'}, format='json')
+                     'case_number': 'test_gpu_301.py', 'expected_result': 'ok'}, format='json')
         resp = client.patch(reverse('testcase-detail', args=[case_id]),
-                            {'case_number': 'TC-GPU-301'}, format='json')
+                            {'case_number': 'test_gpu_301.py'}, format='json')
         assert resp.status_code == 400
         # 改回自己原值（不冲突）
         resp = client.patch(reverse('testcase-detail', args=[case_id]),
-                            {'case_number': 'TC-GPU-300'}, format='json')
+                            {'case_number': 'test_gpu_300.py'}, format='json')
         assert resp.status_code == 200

@@ -121,7 +121,7 @@ class TestCaseViewSet(viewsets.ModelViewSet):
 
         # 示例行（帮助用户理解每列怎么填，导入时示例行可删）
         example = [
-            'c2c_sys', 'TC-DEMO-001', '示例：验证登录功能',
+            'c2c_sys', 'test_demo_001.py', '示例：验证登录功能',
             '示例描述：验证正确账号密码可以成功登录系统',
             '1. 系统已部署\n2. 测试账号已创建',
             'P1',
@@ -133,7 +133,7 @@ class TestCaseViewSet(viewsets.ModelViewSet):
 
         # 用例编号列提示：可留空自动分配
         note_row = len(IMPORT_COLUMNS) + 1
-        for col, width in zip('ABCDEFGHI', [12, 16, 28, 30, 24, 10, 36, 28, 24]):
+        for col, width in zip('ABCDEFGHI', [12, 20, 28, 30, 24, 10, 36, 28, 24]):
             ws.column_dimensions[col].width = width
 
         # 第二个sheet：填写说明
@@ -142,9 +142,9 @@ class TestCaseViewSet(viewsets.ModelViewSet):
             ['列名', '是否必填', '说明'],
             ['模块', '必填', '用例所属模块，自动编号按模块分配序号'],
             ['用例编号', '选填',
-             '统一规范 TC-<模块>-<序号(至少3位)>（模块仅大写字母/数字/下划线），如 TC-LANE-001；'
-             '留空自动分配；填写则需全平台唯一。'
-             '对应自动化脚本：test_tc_lane_001.py（编号小写、连字符转下划线、加test_前缀）'],
+             '统一规范 = pytest脚本文件名：test_ 开头、全小写字母/数字/下划线、以 .py 结尾，'
+             '如 test_lane_001.py（编号即脚本名，平台按文件名在用例仓库定位脚本执行）。'
+             '留空自动分配 test_<模块>_<序号>.py；填写则需全平台唯一'],
             ['用例名称', '必填', '用例名称'],
             ['用例说明', '选填', '用例背景与验证目的'],
             ['前置条件', '选填', '执行该用例前需要满足的条件'],
@@ -153,10 +153,10 @@ class TestCaseViewSet(viewsets.ModelViewSet):
             ['预期结果', '必填', '步骤执行后预期的结果'],
             ['测试数据来源', '选填', '测试数据、工具、环境资源说明'],
             ['', '', ''],
-            ['说明', '', '1. 首行表头与示例行请保留结构；示例行（TC-DEMO-001）可删除'],
+            ['说明', '', '1. 首行表头与示例行请保留结构；示例行（test_demo_001.py）可删除'],
             ['', '', '2. 创建人自动记录为当前登录用户，无需填写'],
             ['', '', '3. 用例编号重复或格式错误时，该行导入失败并提示行号，其余行正常导入'],
-            ['', '', '4. 模块含连字符的旧格式编号（如 TC-C2C-SYS-001）不再支持，请改用下划线（TC-C2C_SYS-001）'],
+            ['', '', '4. 编号要与用例仓库中的pytest脚本文件名完全一致（一个用例一个脚本文件）'],
         ]
         for row in instructions:
             ws2.append(row)
@@ -337,9 +337,9 @@ class TestCaseViewSet(viewsets.ModelViewSet):
     # ------------------------------------------------------------------
     @action(detail=False, methods=['post'])
     def match_scripts(self, request):
-        """按命名约定在执行机用例仓库中批量匹配脚本并回写用例
+        """按编号在执行机用例仓库中批量匹配脚本并回写用例
 
-        约定：TC-LANE-001 → 仓库内 test_tc_lane_001.py（任意子目录）
+        约定：编号即pytest脚本文件名（test_lane_001.py），按文件名在仓库任意子目录定位
         入参：environment_id（执行机环境）、git_repo（仓库地址，用于定位已克隆目录）
         可选：case_ids（不传则匹配全部无automation_script的用例）
 

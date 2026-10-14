@@ -1,4 +1,4 @@
-"""用例脚本自动匹配测试（命名约定 + 多路径聚合 + 匹配服务逻辑）"""
+"""用例脚本自动匹配测试（编号=pytest脚本文件名 + 多路径聚合 + 匹配服务逻辑）"""
 from django.test import TestCase as DjangoTestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -12,38 +12,37 @@ User = get_user_model()
 
 
 class ScriptNamingTest(DjangoTestCase):
-    """命名约定的双向映射（统一规范：模块仅大写字母/数字/下划线）"""
+    """编号即脚本文件名（恒等映射）"""
 
     def test_case_number_to_script_name(self):
-        assert TestCase.case_number_to_script_name('TC-LANE-001') == 'test_tc_lane_001.py'
-        assert TestCase.case_number_to_script_name('TC-GPU_SMI-010') == 'test_tc_gpu_smi_010.py'
+        # 编号即脚本名，恒等返回
+        assert TestCase.case_number_to_script_name('test_lane_001.py') == 'test_lane_001.py'
+        assert TestCase.case_number_to_script_name('test_gpu_smi_010.py') == 'test_gpu_smi_010.py'
 
     def test_script_to_case_number(self):
-        """脚本名反解用例编号（用于扫描仓库批量建用例）"""
-        assert TestCase.script_to_case_number_candidates('test_tc_lane_001.py') == ['TC-LANE-001']
-        # 非约定命名返回空
-        assert TestCase.script_to_case_number_candidates('test_login.py') == []
+        """脚本名即用例编号（恒等候选）"""
+        assert TestCase.script_to_case_number_candidates('test_lane_001.py') == ['test_lane_001.py']
+        # 非pytest命名返回空
+        assert TestCase.script_to_case_number_candidates('conftest.py') == []
         assert TestCase.script_to_case_number_candidates('utils.py') == []
+        assert TestCase.script_to_case_number_candidates('helpers.py') == []
 
-    def test_round_trip_strict_reversible(self):
-        """编号→脚本→编号 round-trip 严格可逆（统一规范后无歧义）"""
-        for cn in ['TC-LANE-001', 'TC-GPU_SMI-010', 'TC-MOD1-001', 'TC-C2C_SYS-001']:
+    def test_round_trip_identity(self):
+        """编号→脚本→编号恒等（编号即脚本名）"""
+        for cn in ['test_lane_001.py', 'test_gpu_smi_010.py',
+                   'test_mod1_001.py', 'test_c2c_sys_001.py']:
             script = TestCase.case_number_to_script_name(cn)
-            assert TestCase.script_to_case_number_candidates(script) == [cn], \
-                f'{cn} round-trip 不一致'
+            assert script == cn
+            assert TestCase.script_to_case_number_candidates(script) == [cn]
 
-    def test_old_format_with_hyphen_module_rejected(self):
-        """旧格式（模块段含连字符）不再支持——统一规范"""
-        try:
-            TestCase.validate_case_number('TC-C2C-SYS-001')
-            raise AssertionError('旧格式应被拒绝')
-        except ValueError:
-            pass
-        try:
-            TestCase.validate_case_number('TC-PCIE-BW-001')
-            raise AssertionError('旧格式应被拒绝')
-        except ValueError:
-            pass
+    def test_old_tc_format_rejected(self):
+        """旧TC-格式编号不再支持——统一为pytest脚本名"""
+        for old in ['TC-LANE-001', 'TC-GPU_SMI-010', 'TC-C2C-SYS-001']:
+            try:
+                TestCase.validate_case_number(old)
+                raise AssertionError(f'{old} 旧格式应被拒绝')
+            except ValueError:
+                pass
 
 
 class MockSSH:
@@ -67,40 +66,41 @@ class MockSSH:
 
 
 class ScriptMatchServiceTest(DjangoTestCase):
-    """匹配服务：唯一命中/缺失/多候选"""
+    """匹配服务：唯一命中/缺失/多候选（编号即文件名）"""
 
     def test_match_cases_all_scenarios(self):
         ssh = MockSSH([
-            'tests/test_tc_lane_001.py',
-            'tests/test_tc_bw_002.py',
-            'sub/test_tc_bw_002.py',       # 多候选
-            # TC-PCIE-003 无脚本
+            'tests/test_lane_001.py',
+            'tests/test_bw_002.py',
+            'sub/test_bw_002.py',       # 多候选
+            # test_pcie_003.py 无脚本
         ])
         result = ScriptMatchService.match_cases(
             ssh, '/opt/automation/repos/MockRepo',
-            ['TC-LANE-001', 'TC-BW-002', 'TC-PCIE-003'])
+            ['test_lane_001.py', 'test_bw_002.py', 'test_pcie_003.py'])
 
-        assert result['matched']['TC-LANE-001'] == 'tests/test_tc_lane_001.py'
-        assert result['matched']['TC-BW-002'] == 'tests/test_tc_bw_002.py'  # 取第一个
-        assert 'TC-PCIE-003' in result['missing']
-        assert set(result['ambiguous']['TC-BW-002']) == {
-            'tests/test_tc_bw_002.py', 'sub/test_tc_bw_002.py'}
+        assert result['matched']['test_lane_001.py'] == 'tests/test_lane_001.py'
+        assert result['matched']['test_bw_002.py'] == 'tests/test_bw_002.py'  # 取第一个
+        assert 'test_pcie_003.py' in result['missing']
+        assert set(result['ambiguous']['test_bw_002.py']) == {
+            'tests/test_bw_002.py', 'sub/test_bw_002.py'}
 
     def test_scan_repository(self):
         ssh = MockSSH([
-            'tests/test_tc_lane_001.py',
-            'tests/test_tc_bw_002.py',
-            'tests/conftest.py',           # 非约定命名
-            'tests/test_login.py',        # 非tc编号命名
+            'tests/test_lane_001.py',
+            'tests/test_bw_002.py',
+            'tests/conftest.py',           # pytest配置文件，非用例
+            'tests/helpers.py',            # 非test_前缀
         ])
         scans, err = ScriptMatchService.scan_repository_scripts(
             ssh, '/opt/automation/repos/MockRepo')
         assert err is None
-        # 只扫约定命名的脚本
+        # 只扫 test_*.py 且通过编号校验的脚本
+        by_path = dict((p, c) for p, c in scans)
+        assert by_path['tests/test_lane_001.py'] == ['test_lane_001.py']
+        assert by_path['tests/test_bw_002.py'] == ['test_bw_002.py']
+        assert 'tests/conftest.py' not in by_path
         assert len(scans) == 2
-        # 反解出用例编号
-        by_path = dict(scans)
-        assert by_path['tests/test_tc_lane_001.py'] == ['TC-LANE-001']
 
 
 class BuildScriptPathTest(DjangoTestCase):
@@ -129,10 +129,10 @@ class BuildScriptPathTest(DjangoTestCase):
 
         c1 = TestCase.create_with_number(
             module='lane', title='用例A', expected_result='ok', created_by=self.user,
-            automation_script='tests/test_tc_lane_001.py')
+            case_number='test_lane_001.py', automation_script='tests/test_lane_001.py')
         c2 = TestCase.create_with_number(
             module='bw', title='用例B', expected_result='ok', created_by=self.user,
-            automation_script='pcie/test_tc_bw_001.py')
+            case_number='test_bw_001.py', automation_script='pcie/test_bw_001.py')
         c3 = TestCase.create_with_number(
             module='x', title='未匹配用例', expected_result='ok', created_by=self.user)
 
@@ -141,10 +141,10 @@ class BuildScriptPathTest(DjangoTestCase):
             {'case_ids': [c1.id, c2.id, c3.id]}, format='json')
         data = resp.json()['data']
         assert data['matched_count'] == 2
-        assert data['script_path'] == 'tests/test_tc_lane_001.py pcie/test_tc_bw_001.py'
+        assert data['script_path'] == 'tests/test_lane_001.py pcie/test_bw_001.py'
         assert data['missing'] == [c3.case_number]
         task.refresh_from_db()
-        assert task.script_path == 'tests/test_tc_lane_001.py pcie/test_tc_bw_001.py'
+        assert task.script_path == 'tests/test_lane_001.py pcie/test_bw_001.py'
 
     def test_all_unmatched_rejected(self):
         """全部未匹配 → 拒绝并提示"""

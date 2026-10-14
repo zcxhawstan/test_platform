@@ -155,7 +155,7 @@
         <el-row :gutter="20">
           <el-col :span="12">
             <el-form-item label="用例编号" prop="case_number">
-              <el-input v-model="form.case_number" placeholder="留空自动分配，如 TC-LANE-001" :disabled="isEdit" />
+              <el-input v-model="form.case_number" placeholder="留空自动分配，如 test_lane_001.py" :disabled="isEdit" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -195,9 +195,9 @@
         </el-form-item>
         <el-form-item label="自动化脚本">
           <el-input v-model="form.automation_script"
-                    placeholder="仓库相对路径，如 tests/test_tc_lane_001.py（留空可用「脚本自动匹配」生成）" />
+                    placeholder="仓库相对路径，如 tests/test_lane_001.py（留空可用「脚本自动匹配」生成）" />
           <div class="form-tip">
-            命名约定：TC-LANE-001 → test_tc_lane_001.py（编号小写、连字符转下划线、加 test_ 前缀）
+            编号即脚本名（test_lane_001.py）；此处填脚本在仓库中的相对路径（目录部分），匹配时自动生成
           </div>
         </el-form-item>
       </el-form>
@@ -214,7 +214,7 @@
           <el-input v-model="versionCaseForm.title" />
         </el-form-item>
         <el-form-item label="用例编号">
-          <el-input v-model="versionCaseForm.case_number" placeholder="留空自动分配，如 TC-LANE-001" />
+          <el-input v-model="versionCaseForm.case_number" placeholder="留空自动分配，如 test_lane_001.py" />
         </el-form-item>
         <el-form-item label="模块">
           <el-input v-model="versionCaseForm.module" placeholder="留空默认用产品编码" />

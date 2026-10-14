@@ -10,11 +10,12 @@ from django.db import IntegrityError
 
 User = get_user_model()
 
-# 平台统一用例编号规范（与脚本自动匹配约定严格一致）：
-#   TC-<模块>-<3位以上序号>，模块仅允许大写字母/数字/下划线，如 TC-LANE-001
-# 对应脚本：test_ + 编号小写 + 连字符转下划线 + .py，如 test_tc_lane_001.py
-# 注意：模块段不允许连字符（否则无法反解回编号）
-CASE_NUMBER_PATTERN = re.compile(r'^TC-[A-Z0-9_]+-\d{3,}$')
+# 平台统一用例编号规范（与pytest脚本文件名一致）：
+#   编号 = pytest脚本文件名本身，如 test_tc_lane_001.py
+#   必须以 test_ 开头（pytest自动发现规则）、全小写字母/数字/下划线、以 .py 结尾
+#   命名建议：test_<模块>_<序号>，如 test_lane_001.py、test_gpu_smi_010.py
+# 编号即脚本名：执行机仓库中按文件名定位脚本，automation_script 存仓库内相对路径（含目录）
+CASE_NUMBER_PATTERN = re.compile(r'^test_[a-z0-9_]+\.py$')
 
 
 class TestCase(models.Model):
@@ -49,8 +50,8 @@ class TestCase(models.Model):
                                 null=True, blank=True, related_name='test_cases', verbose_name='归属项目')
     version = models.ForeignKey('products.Version', on_delete=models.SET_NULL,
                                 null=True, blank=True, related_name='test_cases', verbose_name='归属版本')
-    # 关联的pytest脚本（执行机仓库内相对路径，如 tests/test_tc_lane_001.py）
-    # 匹配约定：脚本文件名 = test_ + case_number小写（TC-LANE-001 → test_tc_lane_001.py）
+    # 关联的pytest脚本（执行机仓库内相对路径，如 tests/test_lane_001.py）
+    # 编号即脚本文件名；automation_script 记录脚本在仓库中的相对路径（目录部分）
     automation_script = models.CharField(max_length=500, blank=True, null=True,
                                          verbose_name='关联脚本路径')
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='test_cases', verbose_name='创建人')
@@ -73,55 +74,41 @@ class TestCase(models.Model):
 
     @staticmethod
     def validate_case_number(case_number):
-        """编号格式校验：TC-<模块>-<3位以上序号>"""
+        """编号格式校验：即pytest脚本文件名，如 test_lane_001.py"""
         if not case_number or not CASE_NUMBER_PATTERN.match(case_number):
             raise ValueError(
-                f'用例编号格式不合法: {case_number}，统一规范为 TC-<模块>-<序号(至少3位)>，'
-                f'模块仅允许大写字母/数字/下划线，如 TC-LANE-001')
+                f'用例编号格式不合法: {case_number}，统一规范为 pytest 脚本文件名：'
+                f'test_ 开头、全小写字母/数字/下划线、以 .py 结尾，如 test_lane_001.py')
 
     @staticmethod
     def case_number_to_script_name(case_number):
-        """编号 → pytest脚本文件名（平台统一约定）
-
-        TC-LANE-001 → test_tc_lane_001.py
-        （pytest只自动发现 test_*.py / *_test.py，所以约定加 test_ 前缀；
-        编号中的连字符转下划线、统一小写）
-        """
-        return 'test_' + case_number.lower().replace('-', '_') + '.py'
+        """编号 → pytest脚本文件名（编号即脚本名，恒等返回）"""
+        return case_number
 
     @staticmethod
     def script_to_case_number_candidates(script_name):
-        """脚本文件名 → 候选用例编号列表（反向映射，用于导入仓库脚本批量建用例）
-
-        test_tc_lane_001.py → ['TC-LANE-001']
-        """
-        import re as _re
-        match = _re.match(r'^test_tc_(.+)\.py$', script_name)
-        if not match:
-            return []
-        # tc_lane_001 → 按最后一个下划线拆模块与序号，重组统一编号
-        parts = match.group(1).rsplit('_', 1)
-        if len(parts) != 2 or not parts[1].isdigit():
-            return []
-        module, seq = parts
-        return [f'TC-{module.upper()}-{seq}']
+        """脚本文件名 → 候选用例编号列表（编号即脚本名，恒等映射）"""
+        if CASE_NUMBER_PATTERN.match(script_name):
+            return [script_name]
+        return []
 
     @classmethod
     def next_case_number(cls, module):
-        """按模块分配下一个编号：TC-<模块大写>-<3位序号>，跳过已占用序号
+        """按模块分配下一个编号：test_<模块小写>_<3位序号>.py，跳过已占用序号
 
+        编号 = pytest脚本文件名（pytest只自动发现 test_*.py）。
         并发场景下数据库唯一索引兜底（插入冲突报IntegrityError由调用方处理）。
         """
-        module_key = re.sub(r'[^A-Z0-9_]', '_', (module or 'MOD').upper())
-        prefix = f'TC-{module_key}-'
+        module_key = re.sub(r'[^a-z0-9_]', '_', (module or 'mod').lower())
+        prefix = f'test_{module_key}_'
         # 已有同前缀编号 → 找最大序号+1；否则从001开始
         existing = cls.objects.filter(case_number__startswith=prefix).values_list('case_number', flat=True)
         max_seq = 0
         for num in existing:
-            match = re.match(r'^TC-[A-Z0-9_]+-(\d+)$', num)
+            match = re.match(r'^test_[a-z0-9_]+_(\d+)\.py$', num)
             if match:
                 max_seq = max(max_seq, int(match.group(1)))
-        return f'{prefix}{max_seq + 1:03d}'
+        return f'{prefix}{max_seq + 1:03d}.py'
 
     @classmethod
     def create_with_number(cls, module='', case_number=None, **kwargs):
