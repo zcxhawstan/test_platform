@@ -132,3 +132,6 @@ class TestCase(models.Model):
                 raise
             case_number = cls.next_case_number(module)
             return cls.objects.create(case_number=case_number, **kwargs)
+
+# 基础配置模型（模块字典）延迟导入避免循环——放在文件尾部
+from .dict_models import Module  # noqa: E402,F401

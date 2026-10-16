@@ -43,6 +43,12 @@ const routes = [
         meta: { title: '测试计划' }
       },
       {
+        path: 'modules',
+        name: 'Modules',
+        component: () => import('@/views/Modules.vue'),
+        meta: { title: '模块配置' }
+      },
+      {
         path: 'products',
         name: 'Products',
         component: () => import('@/views/Products.vue'),

@@ -36,6 +36,11 @@
           <span>测试计划</span>
         </el-menu-item>
 
+        <el-menu-item index="/modules">
+          <el-icon><ElIcons.Grid /></el-icon>
+          <span>模块配置</span>
+        </el-menu-item>
+
         <el-menu-item index="/defects">
           <el-icon><ElIcons.Warning /></el-icon>
           <span>缺陷管理</span>

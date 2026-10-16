@@ -66,7 +66,9 @@
 
           <el-form :inline="true" :model="filters" class="filter-form">
             <el-form-item label="模块">
-              <el-input v-model="filters.module" placeholder="请输入模块" clearable style="width: 140px" />
+              <el-select v-model="filters.module" placeholder="全部" clearable filterable style="width: 150px">
+                <el-option v-for="m in moduleOptions" :key="m.name" :label="m.name" :value="m.name" />
+              </el-select>
             </el-form-item>
             <el-form-item label="优先级">
               <el-select v-model="filters.priority" placeholder="请选择" clearable style="width: 110px">
@@ -160,7 +162,11 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="所属模块" prop="module">
-              <el-input v-model="form.module" />
+              <el-select v-model="form.module" placeholder="从模块配置选择" filterable allow-create
+                         default-first-option style="width: 100%">
+                <el-option v-for="m in moduleOptions" :key="m.name" :label="m.name" :value="m.name" />
+              </el-select>
+              <div class="form-tip">在「模块配置」页维护模块字典；allow-create允许临时新模块</div>
             </el-form-item>
           </el-col>
         </el-row>
@@ -292,7 +298,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as ElIcons from '@element-plus/icons-vue'
 import {
   getTestCaseList, createTestCase, updateTestCase, deleteTestCase,
-  importTestCases, exportTestCases, downloadImportTemplate
+  importTestCases, exportTestCases, downloadImportTemplate, getModuleList
 } from '@/api/testcase'
 import {
   getProductTree, bindVersionCases, unbindVersionCase,
@@ -363,6 +369,16 @@ const loading = ref(false)
 const tableData = ref([])
 const pagination = reactive({ page: 1, size: 20, total: 0 })
 const filters = reactive({ module: '', priority: '', status: '' })
+const moduleOptions = ref([])
+
+const loadModuleOptions = async () => {
+  try {
+    const res = await getModuleList({ enabled_only: 'true' })
+    moduleOptions.value = res.data || res
+  } catch (e) {
+    moduleOptions.value = []  // 非管理员网络失败不阻断用例页
+  }
+}
 
 const reload = async () => {
   if (currentView.value.kind === 'baseline') {
@@ -741,6 +757,7 @@ const getStatusText = (status) => {
 onMounted(() => {
   loadViewTree()
   loadTestCases()
+  loadModuleOptions()
 })
 </script>
 

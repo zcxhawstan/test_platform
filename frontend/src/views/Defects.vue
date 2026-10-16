@@ -90,7 +90,10 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="所属模块" prop="module">
-              <el-input v-model="form.module" />
+              <el-select v-model="form.module" placeholder="从模块配置选择" filterable allow-create
+                         default-first-option style="width: 100%">
+                <el-option v-for="m in moduleOptions" :key="m.name" :label="m.name" :value="m.name" />
+              </el-select>
             </el-form-item>
           </el-col>
         </el-row>
@@ -242,6 +245,17 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getDefectList, createDefect, updateDefect, deleteDefect, getDefectDetail, updateDefectStatus, addComment } from '@/api/defect'
+import { getModuleList } from '@/api/testcase'
+
+const moduleOptions = ref([])
+const loadModuleOptions = async () => {
+  try {
+    const res = await getModuleList({ enabled_only: 'true' })
+    moduleOptions.value = res.data || res
+  } catch (e) {
+    moduleOptions.value = []
+  }
+}
 
 const loading = ref(false)
 const submitLoading = ref(false)
@@ -485,6 +499,7 @@ const getStatusText = (status) => {
 
 onMounted(() => {
   loadDefects()
+  loadModuleOptions()
 })
 </script>
 

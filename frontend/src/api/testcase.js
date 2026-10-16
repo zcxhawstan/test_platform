@@ -73,3 +73,20 @@ export const downloadImportTemplate = () => {
     responseType: 'blob'
   })
 }
+
+// ------- 模块字典（基础配置） -------
+export const getModuleList = (params) => {
+  return request({ url: '/api/testcases/modules/', method: 'get', params })
+}
+
+export const createModule = (data) => {
+  return request({ url: '/api/testcases/modules/', method: 'post', data })
+}
+
+export const updateModule = (id, data) => {
+  return request({ url: `/api/testcases/modules/${id}/`, method: 'patch', data })
+}
+
+export const deleteModule = (id) => {
+  return request({ url: `/api/testcases/modules/${id}/`, method: 'delete' })
+}
