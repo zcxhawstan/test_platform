@@ -2,15 +2,15 @@
 User views.
 """
 
-from rest_framework import viewsets, status
+from rest_framework import viewsets
 from rest_framework.decorators import action
-from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth import get_user_model
-from rest_framework.authtoken.models import Token
 from utils.response import APIResponse
 from utils.permissions import IsAdminUser
+
+from .models import User as UserModel
 from .serializers import (
     UserSerializer,
     UserRegisterSerializer,
@@ -22,6 +22,12 @@ from .services import UserService
 
 User = get_user_model()
 
+# 复用模型上的角色定义，避免硬编码导致口径漂移
+VALID_ROLES = [choice[0] for choice in UserModel.ROLE_CHOICES]
+
+# 管理员专属 action：普通用户不可越权执行用户管理操作
+ADMIN_ACTIONS = ['list', 'create', 'update', 'partial_update', 'destroy', 'update_role', 'reset_password']
+
 
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all()
@@ -31,7 +37,7 @@ class UserViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['register', 'login']:
             return [AllowAny()]
-        elif self.action in ['destroy', 'update_role', 'list']:
+        elif self.action in ADMIN_ACTIONS:
             return [IsAdminUser()]
         return [IsAuthenticated()]
 
@@ -40,10 +46,12 @@ class UserViewSet(viewsets.ModelViewSet):
             return UserRegisterSerializer
         elif self.action == 'login':
             return UserLoginSerializer
-        elif self.action in ['update', 'partial_update']:
+        elif self.action == 'profile':
+            # 个人信息自助更新仅限个人资料字段，禁止is_active/role等管理字段
             return UserUpdateSerializer
         elif self.action == 'change_password':
             return ChangePasswordSerializer
+        # 管理员create/update走UserSerializer：支持密码（只写、安全哈希）
         return UserSerializer
 
     def list(self, request, *args, **kwargs):
@@ -137,8 +145,9 @@ class UserViewSet(viewsets.ModelViewSet):
             serializer = UserUpdateSerializer(request.user, data=request.data, partial=request.method == 'PATCH')
             serializer.is_valid(raise_exception=True)
             serializer.save()
-            return APIResponse.success(serializer.data, '个人信息更新成功')
-        serializer = self.get_serializer(request.user)
+            # 返回完整用户数据，保持原有响应结构
+            return APIResponse.success(UserSerializer(request.user).data, '个人信息更新成功')
+        serializer = UserSerializer(request.user)
         return APIResponse.success(serializer.data)
 
     @action(detail=False, methods=['post'])
@@ -152,7 +161,7 @@ class UserViewSet(viewsets.ModelViewSet):
     def update_role(self, request, pk=None):
         user = self.get_object()
         role = request.data.get('role')
-        if role not in ['admin', 'tester_dev', 'tester']:
+        if role not in VALID_ROLES:
             return APIResponse.error('无效的角色', 400)
         user.role = role
         user.save()
@@ -164,4 +173,6 @@ class UserViewSet(viewsets.ModelViewSet):
         # 重置密码为默认密码 admin123
         user.set_password('admin123')
         user.save()
+        # 密码已变更：使该用户已有token失效，强制重新登录
+        UserService.delete_token(user)
         return APIResponse.success(message='密码重置成功')

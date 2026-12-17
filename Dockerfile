@@ -2,7 +2,7 @@
 FROM node:22-slim AS frontend-builder
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm config set registry https://registry.npmmirror.com && npm ci
+RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
@@ -17,17 +17,18 @@ WORKDIR /app
 
 # mysqlclient 编译依赖 + allure 运行依赖（jre-headless）
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    default-libmysqlclient-dev pkg-config gcc \
+    default-libmysqlclient-dev pkg-config gcc git curl ca-certificates \
     openjdk-21-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt \
-    && pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple gunicorn
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Allure 命令行（解压即用）
-ADD https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/2.32.0/allure-commandline-2.32.0.tgz /opt/allure.tgz
-RUN tar -xzf /opt/allure.tgz -C /opt && rm /opt/allure.tgz \
+# Allure 命令行：下载后校验 Maven Central 发布的 SHA-512。
+RUN curl -fsSLo /opt/allure.tgz https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/2.32.0/allure-commandline-2.32.0.tgz \
+    && curl -fsSLo /opt/allure.sha512 https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/2.32.0/allure-commandline-2.32.0.tgz.sha512 \
+    && python -c "import hashlib,pathlib; p=pathlib.Path('/opt/allure.tgz'); expected=pathlib.Path('/opt/allure.sha512').read_text().split()[0]; assert hashlib.sha512(p.read_bytes()).hexdigest() == expected, 'Allure checksum mismatch'" \
+    && tar -xzf /opt/allure.tgz -C /opt && rm /opt/allure.tgz /opt/allure.sha512 \
     && ln -s /opt/allure-2.32.0/bin/allure /usr/local/bin/allure \
     && chmod +x /usr/local/bin/allure
 
@@ -47,5 +48,5 @@ RUN mkdir -p /app/media /app/staticfiles
 EXPOSE 8000
 
 ENTRYPOINT ["/entrypoint.sh"]
-# 启动命令（entrypoint 内 migrate 后 exec）
+# 启动命令；迁移由 Compose init 服务执行一次。
 CMD ["gunicorn", "Django.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--access-logfile", "-", "--error-logfile", "-"]

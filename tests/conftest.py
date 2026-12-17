@@ -7,14 +7,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'Django.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'Django.settings_test')
 
 import pytest
 import django
 django.setup()
 
-from django.conf import settings
-from django.test import Client
 from rest_framework.test import APIClient
 from django.contrib.auth import get_user_model
 
@@ -145,9 +143,4 @@ def api_environment(test_user, db):
         created_by=test_user
     )
 
-# CI webhook测试需要celery同步执行（eager模式）
-from Django import app as celery_app
-celery_app.conf.task_always_eager = True
-celery_app.conf.task_eager_propagates = True
-# eager模式下分布式锁走不到真实redis，用内存cache替身
-settings.CACHES['default'] = {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}
+# eager/cache 配置统一由 Django.settings_test 管理；集成测试可显式覆盖。

@@ -97,50 +97,63 @@ class TestPlanService:
         """执行计划：执行层分流
 
         - 手动项：不动（测试人员页面逐条记录结果）
-        - 自动化项：批量触发绑定的自动化任务（celery异步），
-          plan_case 置 running，由 sync_automation_results 回写结果
-        """
-        plan = TestPlanService.get_test_plan_by_id(plan_id)
-        if not plan:
-            return None
-
-        from automation.tasks import execute_automation_task
-        from django.utils import timezone
-
-        auto_items = plan.plan_cases.filter(case_type='automation', automation_task__isnull=False)
-        triggered_tasks = set()
-        for item in auto_items:
-            # 同一任务只触发一次（多个用例可绑同一任务）
-            if item.automation_task_id in triggered_tasks:
-                item.execution_status = 'running'
-                item.save(update_fields=['execution_status', 'updated_at'])
-                continue
-            result = execute_automation_task.delay(
-                item.automation_task_id, user.id)
-            triggered_tasks.add(item.automation_task_id)
-            item.execution_status = 'running'
-            item.save(update_fields=['execution_status', 'updated_at'])
-
-        plan.status = 'active'
-        plan.save(update_fields=['status', 'updated_at'])
-
-        return {
-            'automation_triggered': len(triggered_tasks),
-            'automation_items': auto_items.count(),
-            'manual_items': plan.plan_cases.filter(case_type='manual').count(),
-        }
-
-    @staticmethod
-    def sync_automation_results(plan_id):
-        """结果层统一：拉取自动化任务的最新执行历史回写 plan_case
-
-        前端在自动项 running 期间轮询该接口刷新状态。
+        - 自动化项：先创建本次ExecutionHistory（pending）并提交到DB，
+          再把 execution_id 派发给celery任务——计划项与本次执行一一绑定，
+          结果同步按绑定ID取本次结果，不再"取最新执行"串用别的结果
         """
         plan = TestPlanService.get_test_plan_by_id(plan_id)
         if not plan:
             return None
 
         from automation.models import ExecutionHistory
+        from automation.tasks import execute_automation_task
+        from django.utils import timezone
+
+        from django.db import transaction
+        auto_items = list(plan.plan_cases.filter(case_type='automation', automation_task__isnull=False).select_related('automation_task'))
+        executions = {}
+
+        def dispatch(task_id, execution_id):
+            try:
+                execute_automation_task.delay(task_id, user.id, execution_id=execution_id)
+            except Exception:
+                ExecutionHistory.objects.filter(id=execution_id, status='pending').update(
+                    status='error', end_time=timezone.now())
+
+        with transaction.atomic():
+            for item in auto_items:
+                if item.automation_task_id not in executions:
+                    executions[item.automation_task_id] = ExecutionHistory.objects.create(
+                        task_id=item.automation_task_id,
+                        environment_id=item.automation_task.environment_id,
+                        executor=user, status='pending', trigger_source='manual',
+                    )
+                item.execution_status = 'running'
+                item.last_execution = executions[item.automation_task_id]
+                item.save(update_fields=['execution_status', 'last_execution', 'updated_at'])
+            plan.status = 'active'
+            plan.save(update_fields=['status', 'updated_at'])
+            for task_id, execution in executions.items():
+                transaction.on_commit(lambda tid=task_id, eid=execution.id: dispatch(tid, eid))
+
+        return {
+            'automation_triggered': len(executions),
+            'automation_items': len(auto_items),
+            'manual_items': plan.plan_cases.filter(case_type='manual').count(),
+        }
+
+    @staticmethod
+    def sync_automation_results(plan_id):
+        """结果层统一：按绑定的本次执行历史回写 plan_case
+
+        前端在自动项 running 期间轮询该接口刷新状态。
+        严格取 item.last_execution（本次触发绑定的记录），避免串用其他触发的新旧结果；
+        绑定记录还在pending（celery尚未接管）时保持running。
+        """
+        plan = TestPlanService.get_test_plan_by_id(plan_id)
+        if not plan:
+            return None
+
         from django.utils import timezone
 
         status_map = {
@@ -149,17 +162,16 @@ class TestPlanService:
             'error': 'failed',
             'timeout': 'failed',
             'stopped': 'blocked',
-            'running': 'running',
-            'pending': 'running',
         }
 
         synced, completed = 0, 0
         for item in plan.plan_cases.filter(case_type='automation', execution_status='running'):
-            latest = ExecutionHistory.objects.filter(
-                task_id=item.automation_task_id).order_by('-id').first()
+            latest = item.last_execution
             if not latest:
                 continue
-            item.last_execution = latest
+            # celery任务还没接管（仍pending）时不动，等下次轮询
+            if latest.status == 'pending':
+                continue
             item.actual_result = f'退出码:{latest.exit_code}；统计:{latest.test_summary}' if latest.test_summary else f'退出码:{latest.exit_code}'
             if latest.status in status_map:
                 item.execution_status = status_map[latest.status]

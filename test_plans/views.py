@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
+from django.db.models import Count, Q
 from utils.response import APIResponse
 from utils.permissions import IsOwnerOrReadOnly, IsAdminUser
 from .models import TestPlan, TestPlanCase
@@ -19,7 +20,15 @@ from .services import TestPlanService
 
 
 class TestPlanViewSet(viewsets.ModelViewSet):
-    queryset = TestPlan.objects.all()
+    queryset = TestPlan.objects.select_related('created_by', 'version__project__product').annotate(
+        total_cases=Count('plan_cases'),
+        total_manual=Count('plan_cases', filter=Q(plan_cases__case_type='manual')),
+        total_automation=Count('plan_cases', filter=Q(plan_cases__case_type='automation')),
+        total_passed=Count('plan_cases', filter=Q(plan_cases__execution_status='passed')),
+        total_failed=Count('plan_cases', filter=Q(plan_cases__execution_status='failed')),
+        total_not_run=Count('plan_cases', filter=Q(plan_cases__execution_status='not_run')),
+        total_running=Count('plan_cases', filter=Q(plan_cases__execution_status='running')),
+    )
     serializer_class = TestPlanSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]

@@ -4,6 +4,10 @@ Test case views.
 
 import logging
 import re
+import shlex
+from django.core.exceptions import ValidationError
+from django.db.models import Q
+from automation.serializers import GIT_REPO_VALIDATOR
 
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -346,9 +350,8 @@ class TestCaseViewSet(viewsets.ModelViewSet):
         返回：matched（成功回写）/ already（已有路径跳过）/ missing（仓库无此脚本）
         / ambiguous（多候选取第一个）+ 每类的用例编号明细
         """
-        import re as _re
         from automation.models import Environment
-        from automation.services import SSHService, GitService
+        from automation.services import SSHService
         from .script_match import ScriptMatchService
 
         environment_id = request.data.get('environment_id')
@@ -370,8 +373,12 @@ class TestCaseViewSet(viewsets.ModelViewSet):
         if not git_repo:
             return APIResponse.error('请提供 git_repo（用例仓库地址，用于在执行机定位仓库目录）')
 
-        # 初次先同步仓库（确保脚本是最新的），失败不阻断（目录已存在则继续匹配）
-        git_service = GitService(environment, execution=None)
+        try:
+            GIT_REPO_VALIDATOR(git_repo)
+        except (ValidationError, TypeError):
+            return APIResponse.error('仓库地址格式不合法')
+
+        # 同步失败立即返回，避免把旧仓库内容当作本次匹配结果。
         ssh = SSHService(environment=environment, execution=None)
         try:
             if not ssh.connect():
@@ -380,20 +387,21 @@ class TestCaseViewSet(viewsets.ModelViewSet):
             repo_name = git_repo.rstrip('/').split('/')[-1].replace('.git', '')
             repo_root = f'/opt/automation/repos/{repo_name}'
             # 确保仓库存在（不存在则克隆，存在则pull）
-            ls_ok, _, ls_err = ssh.execute_command(f'ls -d {repo_root}/.git')
+            ls_ok, _, _ = ssh.execute_command(f'ls -d {shlex.quote(repo_root + "/.git")}')
             if not ls_ok:
-                clone_cmd = f'git clone {git_repo} {repo_root}'
-                ssh.execute_command(clone_cmd)
+                command = f'git clone -- {shlex.quote(git_repo)} {shlex.quote(repo_root)}'
             else:
-                ssh.execute_command(f'cd {repo_root} && git pull')
+                command = f'cd {shlex.quote(repo_root)} && git pull --ff-only'
+            synced, _, _ = ssh.execute_command(command)
+            if not synced:
+                return APIResponse.error('仓库同步失败，请检查仓库地址与执行机权限')
 
             # 待匹配用例集
             qs = TestCase.objects.all()
             if case_ids:
                 qs = qs.filter(id__in=case_ids)
             elif not overwrite:
-                qs = qs.filter(automation_script__isnull=True) | \
-                     qs.filter(automation_script='')
+                qs = qs.filter(Q(automation_script__isnull=True) | Q(automation_script=''))
             case_numbers = list(qs.values_list('case_number', flat=True))
             if not case_numbers:
                 return APIResponse.success({'matched': {}, 'missing': [], 'ambiguous': {}},
@@ -430,6 +438,10 @@ class TestCaseViewSet(viewsets.ModelViewSet):
         git_repo = request.query_params.get('git_repo', '')
         if not environment_id or not git_repo:
             return APIResponse.error('需要 environment_id 与 git_repo 参数')
+        try:
+            GIT_REPO_VALIDATOR(git_repo)
+        except (ValidationError, TypeError):
+            return APIResponse.error('仓库地址格式不合法')
         try:
             environment = Environment.objects.get(id=environment_id)
         except Environment.DoesNotExist:

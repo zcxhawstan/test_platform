@@ -12,6 +12,7 @@
 4. 找不到 → 报告缺失，用例仍可手动填
 """
 import logging
+import shlex
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +28,10 @@ class ScriptMatchService:
         """
         from test_cases.models import TestCase
         script_name = TestCase.case_number_to_script_name(case_number)
+        TestCase.validate_case_number(script_name)
         # find输出过滤：basename精确等于script_name（避免长名后缀误配）
         find_cmd = (
-            f"find {repo_root} -type f -name '{script_name}' "
+            f"find {shlex.quote(repo_root)} -type f -name '{script_name}' "
             f"! -path '*/.git/*' ! -path '*/__pycache__/*' 2>/dev/null"
         )
         success, stdout, stderr = ssh_service.execute_command(find_cmd)
@@ -76,7 +78,7 @@ class ScriptMatchService:
         pytest自动发现的文件：test_*.py（编号即脚本名，恒等候选）
         """
         find_cmd = (
-            f"find {repo_root} -type f -name 'test_*.py' "
+            f"find {shlex.quote(repo_root)} -type f -name 'test_*.py' "
             f"! -path '*/.git/*' ! -path '*/__pycache__/*' ! -name conftest.py 2>/dev/null"
         )
         success, stdout, stderr = ssh_service.execute_command(find_cmd)

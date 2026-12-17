@@ -5,7 +5,7 @@
 | 部署方式 | 适用场景 | 前置依赖 |
 |---------|---------|---------|
 | [Docker Compose](#方式一docker-compose-部署推荐) | 快速部署、生产环境 | Docker Engine 24+ |
-| [WSL 裸机部署](#方式二wsl-裸机部署) | Windows 开发机上的长期运行 | WSL2 Ubuntu + Python 3.11 |
+| [WSL 裸机部署](#方式二wsl-裸机部署) | Windows 开发机上的长期运行（版本化发布/回滚） | WSL2 Ubuntu + Python 3.11 |
 | [开发模式](#方式三开发模式) | 本地开发调试 | Python 3.11+ / Node 18+ |
 
 ---
@@ -33,10 +33,10 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ### 1.2 启动
 
 ```bash
-docker compose up -d --build
+docker compose --env-file .env.docker up -d --build
 ```
 
-首次构建约 5-10 分钟（前端 npm 构建 + Python 依赖 + Allure 命令行）。容器自动完成：等数据库就绪 → `migrate` → 创建初始管理员 → 启动服务。
+首次构建约 5-10 分钟。请在 `.env.docker` 中显式设置 `MYSQL_PASSWORD` 与 `MYSQL_ROOT_PASSWORD`。独立 `init` 服务完成等库、迁移和管理员初始化后退出 0，web/worker/beat 等待它成功再启动，不各自执行迁移。
 
 ### 1.3 验证
 
@@ -78,42 +78,84 @@ docker compose down -v            # 停止并清空数据（危险）
 
 ## 方式二：WSL 裸机部署
 
-适用于 Windows 开发机，用 `scripts/wsl_deploy.sh` 固化运维（实测环境：WSL2 Ubuntu 26.04）。
+适用于 Windows 开发机，用 `scripts/release_wsl.sh` 做版本化发布/回滚、`scripts/wsl_deploy.sh` 做日常启停（实测环境：WSL2 Ubuntu）。
 
-### 2.1 一次性初始化
+### 2.0 目录与职责
 
-```bash
-# WSL 内：装系统依赖（需要 sudo）
-sudo apt install -y mysql-server redis-server default-libmysqlclient-dev pkg-config openjdk-21-jre-headless
+| 路径 | 说明 | 可配置环境变量 |
+|------|------|---------------|
+| `scripts/wsl_deploy.sh` | 应用层启停（gunicorn/celery），**不负责启动 MySQL/Redis** | `TP_APP_DIR` `TP_VENV_DIR` `TP_STATE_DIR` `TP_PORT` |
+| `scripts/release_wsl.sh` | 发布/回滚/状态/停止 | `TP_APP_DIR` `TP_VENV_DIR` `TP_STATE_DIR` `TP_PORT` |
+| `$TP_APP_DIR/releases/<sha>/` | 每个版本一个独立代码目录（含 `.env`/`media` 符号链接到 shared） | |
+| `$TP_VENV_DIR/<sha>/` | 每个版本一个独立 venv | |
+| `$TP_APP_DIR/shared/` | 共享 `.env` 与 `media/`，全版本共用 | |
+| `$TP_APP_DIR/backups/` | migrate 前的数据库备份（权限 600） | |
+| `$TP_STATE_DIR/` | 部署锁、pidfile、current 指针、日志 | |
 
-# 建库
-sudo mysql -uroot -e "CREATE DATABASE test_platform CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; \
-  CREATE USER 'tpuser'@'localhost' IDENTIFIED BY 'TpUser@2026'; \
-  GRANT ALL PRIVILEGES ON test_platform.* TO 'tpuser'@'localhost'; FLUSH PRIVILEGES;"
+`MySQL`/`Redis` 是独立系统服务，由管理员自行维护（WSL 无 systemd 时 `sudo service mysql start` 等），脚本不越权代管。
 
-# Python 虚拟环境 + 依赖
-python3.11 -m venv ~/test_platform_venv
-~/test_platform_venv/bin/pip install -r requirements.txt
+### 2.1 发布包契约（CI 产出）
 
-# 项目代码与 .env（DB_HOST=127.0.0.1，参考 .example）
-# migrate + 前端构建（npm ci && npm run build，dist 由 Django 自动托管）
+发布命令输入的是**已经过 CI 校验 SHA 的发布包目录**，结构：
+
+```
+ARTIFACT_DIR/
+  release.json                    # {"sha": "<40位十六进制>", "archive": "test_platform-<sha>.tar.gz"}
+  SHA256SUMS                      # sha256sum 格式，必须覆盖归档与 release.json
+  test_platform-<sha>.tar.gz      # 归档内容 = 项目根（manage.py、Django/、各 app、requirements.txt、frontend/dist）
 ```
 
-### 2.2 日常启停
+调用参数：
 
 ```bash
-# Windows 侧直接调用
-wsl -d Ubuntu -- bash ~/test_platform_deploy/deploy.sh start    # 全量启动
-wsl -d Ubuntu -- bash ~/test_platform_deploy/deploy.sh status   # 状态 + API 健康检查
-wsl -d Ubuntu -- bash ~/test_platform_deploy/deploy.sh restart
-wsl -d Ubuntu -- bash ~/test_platform_deploy/deploy.sh stop
+TP_SCHEMA_COMPATIBLE=1 bash scripts/release_wsl.sh deploy <ARTIFACT_DIR> <SHA>   # 先确认迁移与旧代码兼容
+TP_SCHEMA_COMPATIBLE=1 bash scripts/release_wsl.sh rollback <SHA>               # 回滚到已通过健康检查的版本
+scripts/release_wsl.sh status
+scripts/release_wsl.sh stop
 ```
 
-WSL 完全重启后 MySQL 需要手动 `sudo` 启动一次，其余服务脚本自动拉起。
+回滚额外条件：目标版本必须曾经通过健康检查（有 `.deployed` 标记）；必须设置 `TP_SCHEMA_COMPATIBLE=1` 明确确认旧代码兼容当前数据库，并通过目标版本 `migrate --check`。该检查本身不证明 schema 向后兼容。回滚不执行迁移，不自动恢复业务库。发布健康检查失败时，只有设置此兼容确认且存在旧版本，才自动切回旧代码；否则明确失败供人工处理。
 
-### 2.3 已知限制
+### 2.2 发布流程（deploy 命令自动执行）
 
-WSL 无 systemd：MySQL 用 `mysqld --daemonize` 直启，Redis 用 `service` 命令。
+1. 校验发布包：`release.json.sha` 与入参 SHA 一致、SHA256SUMS 全量校验通过
+2. 安全解压到 `releases/<sha>/`（拒绝 `../` 逃逸、符号链接、设备文件成员）
+3. 共享 `.env`/`media` 以符号链接接入版本目录（首次发布自动复制项目根 `.env` 到 shared）
+4. 创建独立 venv 并安装依赖（任一步失败即非 0 退出，**不影响运行中的服务**）
+5. `mysqldump` 备份数据库到 `backups/`（权限 600，密码只经环境变量传递，不落日志）
+6. 检查 `ExecutionHistory` 无 `running` 记录，存在则拒绝切换
+7. 单次 `migrate` + `collectstatic`
+8. 停旧服务（精确 PID + 工作目录归属校验，绝不做模糊 pkill）→ 启新服务
+9. 健康门禁：`GET /health/ready/` 必须精确 200，celery worker `inspect ping` 必须通过；任一不过则非 0 退出
+
+首次部署防护：从未托管过且目标端口已被外来进程监听时，拒绝自动接管并打印手工迁移步骤（在旧目录内 kill 精确 PID、确认端口释放后重试）。
+
+并发防护：deploy/rollback 全程持有 `flock`（`$TP_STATE_DIR/deploy.lock`），并发发布会立即失败。
+
+### 2.3 日常启停（单版本模式，非发布流）
+
+```bash
+wsl -d Ubuntu -- bash <项目根>/scripts/wsl_deploy.sh start    # 只拉应用层，不碰 MySQL/Redis
+wsl -d Ubuntu -- bash <项目根>/scripts/wsl_deploy.sh status   # 各进程 + /health/ready/
+wsl -d Ubuntu -- bash <项目根>/scripts/wsl_deploy.sh restart
+wsl -d Ubuntu -- bash <项目根>/scripts/wsl_deploy.sh stop     # 只停应用层，MySQL/Redis 保持运行
+```
+
+`wsl_deploy.sh` 停止仅针对 pidfile 中且工作目录归属正确的进程；PID 与目录不符时拒绝停止并要求人工核查。健康探测使用 `GET /health/ready/`（精确 200），不再打登录接口。
+
+### 2.4 已知限制
+
+WSL 无 systemd：MySQL/Redis 启停由管理员手工完成；应用层无开机自启，需 WSL 重启后手动 start。
+
+### 2.5 GitHub CI/CD 接入
+
+- `Platform CI` 在 PR/main push 上运行隔离后端、前端、浏览器和容器验证；只有成功 main push 才产出 `platform-<SHA>` 发布包。
+- `Publish platform image` 对应成功 main CI 构建 GHCR 的 `sha-<SHA>` 标签，仓库需允许 GITHUB_TOKEN 写 packages。
+- 在 WSL 使用非 root 专用账号注册 GitHub self-hosted runner，标签 `test-platform-wsl`；不要把该 runner 用于 PR 作业。仓库目前为公开仓库，应使用专用机器/账号并保护 workflow 修改。
+- 在 GitHub 创建 `wsl-production` environment，限制 main、配置人工审批。配置变量 `TP_RELEASE_ROOT`（绝对路径）及可选 `TP_SHARED_DIR`。先在 shared 中准备受限权限 `.env` 和原媒体数据；runner 不需要数据库密码写入 GitHub secrets。
+- Actions 中手动运行 `Deploy platform to WSL`，输入已成功 main CI 的 run ID，并在人工核实迁移兼容性后勾选 `schema_compatible`。准备作业核实工作流来源、事件、仓库、SHA 和产物；部署作业受 concurrency 与 flock 双重互斥。
+- 当前提交尚未上传/执行这些工作流；runner 注册、environment 配置和首次接管现有8000实例需单独完成。WSL 必须保持运行，停机期间 runner 不会发布。
+- 本轮发布脚本采用短维护窗口，非零停机方案。迁移前仍需确认新旧 schema 兼容性并规划写入暂停，不能把存在备份当成迁移可任意回退。
 
 ---
 

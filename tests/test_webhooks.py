@@ -17,6 +17,16 @@ from django.contrib.auth import get_user_model
 
 User = get_user_model()
 
+from unittest.mock import patch
+
+@pytest.fixture(autouse=True)
+def isolate_execution_network():
+    # 验证事件入库与触发上下文，不连接真实 SSH 或外部仓库。
+    with patch('automation.tasks.execute_task_on_remote', return_value=(True, '', '')), \
+         patch('automation.local_git.LocalGitService.clone_or_pull_local', return_value=(False, 'test fixture')), \
+         patch('automation.tasks.generate_allure_report.delay'):
+        yield
+
 SECRET = 'test-webhook-secret'
 
 

@@ -16,11 +16,7 @@ class UserService:
 
     @staticmethod
     def delete_token(user):
-        try:
-            token = Token.objects.get(user=user)
-            token.delete()
-        except Token.DoesNotExist:
-            pass
+        Token.objects.filter(user=user).delete()
 
     @staticmethod
     def get_user_by_username(username):

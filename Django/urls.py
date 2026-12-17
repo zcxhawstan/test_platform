@@ -9,7 +9,11 @@ from django.conf.urls.static import static
 from django.views.static import serve as static_serve
 import os
 
+from . import health
+
 urlpatterns = [
+    path('health/live/', health.live),
+    path('health/ready/', health.ready),
     path('admin/', admin.site.urls),
     path('api/auth/', include('users.urls')),
     path('api/products/', include('products.urls')),

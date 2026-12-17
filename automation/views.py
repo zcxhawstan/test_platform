@@ -197,7 +197,8 @@ class AutomationTaskViewSet(viewsets.ModelViewSet):
             return APIResponse.error('请提供 case_ids')
 
         from test_cases.models import TestCase
-        cases = TestCase.objects.filter(id__in=case_ids)
+        cases_by_id = TestCase.objects.in_bulk(case_ids)
+        cases = [cases_by_id[case_id] for case_id in dict.fromkeys(case_ids) if case_id in cases_by_id]
         missing, paths = [], []
         for case in cases:
             if case.automation_script:
@@ -255,8 +256,10 @@ class AutomationTaskViewSet(viewsets.ModelViewSet):
         
         try:
             # 调用停止任务
-            result = stop_automation_task.delay(task.id, request.user.id)
-            return APIResponse.success(message='停止请求已发送，任务正在停止中')
+            result = stop_automation_task(task.id, request.user.id)
+            if result.get('status') not in ('pending', 'success'):
+                return APIResponse.error(message=result.get('message', '停止请求失败'))
+            return APIResponse.success(message=result['message'])
         except Exception as e:
             return APIResponse.error(message='停止任务失败: ' + str(e))
 

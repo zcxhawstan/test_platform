@@ -35,38 +35,28 @@ request.interceptors.response.use(
     
     const res = response.data
     // 检查是否是标准的REST framework分页响应
-    if (res.hasOwnProperty('count') && res.hasOwnProperty('results')) {
+    if (res && Object.prototype.hasOwnProperty.call(res, 'count') && Object.prototype.hasOwnProperty.call(res, 'results')) {
       // 分页响应直接返回
       return res
     }
-    // 检查是否是带code字段的响应
-    if (res.code !== 200 && res.code !== 201) {
-      console.error('API响应错误:', res)
+    // 业务错误仅针对信封格式（带code字段）且code非200/201：
+    // 204空体（如webhook配置删除走DRF默认destroy）和原始非信封响应没有code字段，原样透传
+    if (res && Object.prototype.hasOwnProperty.call(res, 'code') && res.code !== 200 && res.code !== 201) {
       ElMessage.error(res.message || '请求失败')
       return Promise.reject(new Error(res.message || '请求失败'))
     }
     return res
   },
   error => {
-    console.error('请求错误:', error)
     if (error.response) {
       const { status, data } = error.response
-      console.error('响应状态码:', status)
-      console.error('响应数据:', data)
       if (status === 401) {
-        // 直接清除本地存储，避免循环调用logout接口
-        localStorage.removeItem('token')
-        localStorage.removeItem('user')
-        // 重置用户状态
-        const userStore = useUserStore()
-        userStore.token = ''
-        userStore.user = {}
+        useUserStore().clearSession()
         window.location.href = '/login'
       } else {
-        ElMessage.error(data.message || '请求失败')
+        ElMessage.error(data?.message || data?.detail || '请求失败')
       }
     } else if (error.request) {
-      console.error('请求已发送但无响应:', error.request)
       ElMessage.error('请求超时或网络错误')
     } else {
       console.error('请求配置错误:', error.message)

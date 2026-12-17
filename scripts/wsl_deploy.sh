@@ -1,182 +1,160 @@
 #!/bin/bash
-# 测试平台 WSL 部署启停脚本（无 systemd 环境）
-# 用法: ./deploy.sh {start|stop|restart|status}
-set -u
+# 测试平台 WSL 裸机应用层启停脚本（无 systemd 环境）
+# 用法: wsl_deploy.sh {start|stop|restart|status}
+#
+# 职责边界：只管理应用层（gunicorn / celery worker / celery beat）。
+# 不负责启动 MySQL/Redis——它们是独立系统服务，由管理员自行维护（WSL 无 systemd 时手工 sudo service mysql start 等）。
+# 本脚本不使用 pkill 模糊匹配；停止仅针对 pidfile 中且工作目录归属正确的进程。
+#
+# 可配置环境变量:
+#   TP_APP_DIR    应用目录（默认：项目根，即本脚本所在 scripts/ 的上级）
+#   TP_VENV_DIR   venv 目录（默认 $HOME/test_platform_venv）
+#   TP_STATE_DIR  状态目录（默认 /tmp/test_platform_pids）：pidfile 与日志
+#   TP_PORT       服务端口（默认 8000）
+set -uo pipefail
+umask 077
 
-BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
-VENV_PY="$HOME/test_platform_venv/bin/python"
-VENV_BIN="$HOME/test_platform_venv/bin"
-PID_DIR="/tmp/test_platform_pids"
-LOG_DIR="/tmp"
-MYSQL_PWD="${MYSQL_PWD:-TpUser@2026}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BASE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"   # 项目根（此前误指向 scripts/，已修正）
+
+TP_APP_DIR="${TP_APP_DIR:-$BASE_DIR}"
+TP_VENV_DIR="${TP_VENV_DIR:-$HOME/test_platform_venv}"
+TP_STATE_DIR="${TP_STATE_DIR:-/tmp/test_platform_pids}"
+TP_PORT="${TP_PORT:-8000}"
+VENV_BIN="$TP_VENV_DIR/bin"
+PID_DIR="$TP_STATE_DIR"
+LOG_DIR="$TP_STATE_DIR"
 
 mkdir -p "$PID_DIR"
 
-# ---- 各服务状态探测 ----
+fail() { echo "[FAIL] $*" >&2; exit 1; }
 
-mysql_running() {
-    # 用业务账号走TCP探测（默认socket对普通用户无权限）
-    mysqladmin -utpuser -p"$MYSQL_PWD" -h127.0.0.1 ping 2>/dev/null | grep -q 'alive'
+# pidfile 中进程存活且 cwd 归属正确才视为托管中；否则返回对应错误码
+pid_alive_in() { # $1=pidfile $2=expected_cwd
+    local pid cwd
+    [ -f "$1" ] || return 1
+    pid="$(cat "$1" 2>/dev/null)" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ -d "/proc/$pid" ] || return 1
+    cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null)" || return 1
+    [ "$cwd" = "$2" ] || return 2
+    echo "$pid"
 }
 
-redis_running() {
-    redis-cli ping 2>/dev/null | grep -q PONG
-}
+gunicorn_running() { pid_alive_in "$PID_DIR/gunicorn.pid" "$TP_APP_DIR" >/dev/null 2>&1; }
 
-gunicorn_running() {
-    [ -f "$PID_DIR/gunicorn.pid" ] && kill -0 "$(cat "$PID_DIR/gunicorn.pid")" 2>/dev/null
-}
-
-# 兼容历史手动部署：清理不在pidfile管理内的旧gunicorn（会占住8000端口导致新实例起不来）
-cleanup_stale_gunicorn() {
-    local managed_pid
-    managed_pid=$(cat "$PID_DIR/gunicorn.pid" 2>/dev/null || echo '')
-    for pid in $(pgrep -f "gunicorn Django.wsgi" 2>/dev/null); do
-        if [ -z "$managed_pid" ] || [ "$pid" != "$managed_pid" ]; then
-            kill "$pid" 2>/dev/null
-        fi
+# 首次接管防护：从未由 pidfile 托管过时，若目标端口已被外来进程监听，拒绝并给手工迁移指引
+takeover_guard() {
+    [ -f "$PID_DIR/gunicorn.pid" ] && return 0
+    command -v ss >/dev/null || fail "首次接管需要 ss 命令检查端口占用（iproute2），请先安装"
+    local listeners pids pid cwd
+    listeners="$(ss -ltnp 2>/dev/null | grep -E "[:.]$TP_PORT[[:space:]]" || true)"
+    pids="$(printf '%s\n' "$listeners" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u)"
+    [ -n "$listeners" ] && [ -z "$pids" ] && fail "端口 $TP_PORT 已占用但无法读取 PID，拒绝接管"
+    for pid in $pids; do
+        [ -d "/proc/$pid" ] || continue
+        cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null || true)"
+        [ "$cwd" = "$TP_APP_DIR" ] && continue
+        cat >&2 <<EOF
+[FAIL] 端口 $TP_PORT 被未被本脚本托管的进程监听（PID=$pid cwd=$cwd）。
+拒绝自动接管。请手工迁移：
+  1. 在旧服务目录内 kill 其主进程 PID（不要 pkill 模糊匹配）
+  2. 确认端口释放：ss -ltnp | grep $TP_PORT
+  3. 重新执行本命令
+EOF
+        exit 1
     done
-    # 等端口释放
-    sleep 2
 }
 
-celery_worker_running() {
-    pgrep -f "celery -A Django worker" >/dev/null 2>&1
-}
+health_http() { curl -s -m 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$TP_PORT/health/ready/" 2>/dev/null; }
 
-celery_beat_running() {
-    pgrep -f "celery -A Django beat" >/dev/null 2>&1
-}
-
-# ---- 启动 ----
-
-start_mysql() {
-    if mysql_running; then
-        echo "[OK] MySQL 已在运行"
-        return 0
+stop_service() { # $1=pidfile $2=名称
+    local rc pid
+    rc="$(pid_alive_in "$1" "$TP_APP_DIR")" || rc=$?
+    case "$rc" in
+        1) echo "[--] $2 未在运行"; return 0 ;;
+        2) fail "$2 的 PID 归属校验失败（cwd 不在 $TP_APP_DIR），拒绝停止；请人工核查" ;;
+    esac
+    pid="$rc"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do [ -d "/proc/$pid" ] || break; sleep 0.5; done
+    if [ -d "/proc/$pid" ] && [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$TP_APP_DIR" ]; then
+        kill -9 "$pid" 2>/dev/null || true
     fi
-    echo "[..] 启动 MySQL ..."
-    sudo -n mkdir -p /run/mysqld 2>/dev/null
-    sudo -n chown mysql:mysql /run/mysqld 2>/dev/null
-    if sudo -n /usr/sbin/mysqld --user=mysql --daemonize >/dev/null 2>&1; then
-        sleep 2
-        mysql_running && echo "[OK] MySQL 已启动" || { echo "[FAIL] MySQL 启动失败"; return 1; }
-    else
-        echo "[FAIL] MySQL 启动失败（sudo 需要密码时请手动执行: sudo /usr/sbin/mysqld --user=mysql --daemonize）"
-        return 1
-    fi
-}
-
-start_redis() {
-    if redis_running; then
-        echo "[OK] Redis 已在运行"
-        return 0
-    fi
-    echo "[..] 启动 Redis ..."
-    sudo -n service redis-server start >/dev/null 2>&1
-    sleep 1
-    redis_running && echo "[OK] Redis 已启动" || { echo "[FAIL] Redis 启动失败"; return 1; }
-}
-
-start_gunicorn() {
-    if gunicorn_running; then
-        echo "[OK] gunicorn 已在运行"
-        return 0
-    fi
-    echo "[..] 启动 gunicorn :8000 ..."
-    cleanup_stale_gunicorn
-    cd "$BASE_DIR"
-    "$VENV_BIN/gunicorn" Django.wsgi:application \
-        --bind 0.0.0.0:8000 --workers 3 \
-        --daemon --pid "$PID_DIR/gunicorn.pid" \
-        --error-logfile "$LOG_DIR/gunicorn_err.log" \
-        --access-logfile "$LOG_DIR/gunicorn_acc.log"
-    sleep 3
-    if gunicorn_running && curl -s -m 5 -o /dev/null http://127.0.0.1:8000/api/auth/users/login/ -X POST \
-        -H 'Content-Type: application/json' -d '{"username":"__healthcheck__","password":"x"}'; then
-        echo "[OK] gunicorn 已启动（API 可达）"
-    else
-        echo "[WARN] gunicorn 进程已拉起但API未响应，请查 $LOG_DIR/gunicorn_err.log"
-    fi
-}
-
-start_celery_worker() {
-    if celery_worker_running; then
-        echo "[OK] celery worker 已在运行"
-        return 0
-    fi
-    echo "[..] 启动 celery worker ..."
-    cd "$BASE_DIR"
-    nohup "$VENV_BIN/celery" -A Django worker --loglevel=info > "$LOG_DIR/celery_worker.log" 2>&1 &
-    sleep 5
-    celery_worker_running && echo "[OK] celery worker 已启动" || { echo "[FAIL] celery worker 启动失败"; return 1; }
-}
-
-start_celery_beat() {
-    if celery_beat_running; then
-        echo "[OK] celery beat 已在运行"
-        return 0
-    fi
-    echo "[..] 启动 celery beat ..."
-    cd "$BASE_DIR"
-    nohup "$VENV_BIN/celery" -A Django beat --loglevel=info > "$LOG_DIR/celery_beat.log" 2>&1 &
-    sleep 3
-    celery_beat_running && echo "[OK] celery beat 已启动" || { echo "[FAIL] celery beat 启动失败"; return 1; }
+    rm -f "$1"
+    echo "[OK] $2 已停止"
 }
 
 do_start() {
-    start_mysql
-    start_redis
-    start_gunicorn
-    start_celery_worker
-    start_celery_beat
-    echo ""
-    echo "启动完成。访问: http://localhost:8000"
-}
+    [ -x "$VENV_BIN/gunicorn" ] || fail "venv 不存在或缺少 gunicorn: $VENV_BIN（先按 DEPLOYMENT.md 初始化）"
+    takeover_guard
+    echo "[--] MySQL/Redis 由系统服务独立管理，本脚本不负责启动"
 
-# ---- 停止 ----
-
-stop_gunicorn() {
-    if [ -f "$PID_DIR/gunicorn.pid" ]; then
-        kill "$(cat "$PID_DIR/gunicorn.pid")" 2>/dev/null
-        rm -f "$PID_DIR/gunicorn.pid"
-        sleep 2
-        # 兜底清理所有残留实例
-        pkill -f "gunicorn Django.wsgi" 2>/dev/null
-        echo "[OK] gunicorn 已停止"
+    if gunicorn_running; then
+        echo "[OK] gunicorn 已在运行"
     else
-        pkill -f "gunicorn Django.wsgi" 2>/dev/null && echo "[OK] 清理了残留 gunicorn 进程" || echo "[--] gunicorn 未在运行"
+        echo "[..] 启动 gunicorn :$TP_PORT ..."
+        ( cd "$TP_APP_DIR" && nohup "$VENV_BIN/gunicorn" Django.wsgi:application \
+            --bind "0.0.0.0:$TP_PORT" --workers 3 --daemon \
+            --pid "$PID_DIR/gunicorn.pid" \
+            --error-logfile "$LOG_DIR/gunicorn_err.log" \
+            --access-logfile "$LOG_DIR/gunicorn_acc.log" ) >/dev/null 2>&1 || fail "gunicorn 启动失败"
+        for _ in $(seq 1 30); do [ "$(health_http)" = "200" ] && break; sleep 1; done
+        [ "$(health_http)" = "200" ] || fail "gunicorn /health/ready/ 未返回 200，请查 $LOG_DIR/gunicorn_err.log"
+        gunicorn_running || fail "gunicorn PID 不存在或归属不正确"
+        echo "[OK] gunicorn 已启动（/health/ready/ -> 200）"
     fi
-}
 
-stop_celery() {
-    pkill -f "celery -A Django worker" 2>/dev/null && echo "[OK] celery worker 已停止" || echo "[--] celery worker 未在运行"
-    pkill -f "celery -A Django beat" 2>/dev/null && echo "[OK] celery beat 已停止" || echo "[--] celery beat 未在运行"
+    if pid_alive_in "$PID_DIR/celery-worker.pid" "$TP_APP_DIR" >/dev/null 2>&1; then
+        echo "[OK] celery worker 已在运行"
+    else
+        echo "[..] 启动 celery worker ..."
+        ( cd "$TP_APP_DIR" && nohup "$VENV_BIN/celery" -A Django worker --loglevel=info \
+            --pidfile "$PID_DIR/celery-worker.pid" > "$LOG_DIR/celery_worker.log" 2>&1 & )
+        sleep 5
+        pid_alive_in "$PID_DIR/celery-worker.pid" "$TP_APP_DIR" >/dev/null 2>&1 \
+            && echo "[OK] celery worker 已启动" \
+            || { echo "[FAIL] celery worker 启动失败，请查 $LOG_DIR/celery_worker.log"; return 1; }
+    fi
+
+    if pid_alive_in "$PID_DIR/celery-beat.pid" "$TP_APP_DIR" >/dev/null 2>&1; then
+        echo "[OK] celery beat 已在运行"
+    else
+        echo "[..] 启动 celery beat ..."
+        ( cd "$TP_APP_DIR" && nohup "$VENV_BIN/celery" -A Django beat --loglevel=info \
+            --pidfile "$PID_DIR/celery-beat.pid" > "$LOG_DIR/celery_beat.log" 2>&1 & )
+        sleep 3
+        pid_alive_in "$PID_DIR/celery-beat.pid" "$TP_APP_DIR" >/dev/null 2>&1 \
+            && echo "[OK] celery beat 已启动" \
+            || { echo "[FAIL] celery beat 启动失败，请查 $LOG_DIR/celery_beat.log"; return 1; }
+    fi
+    echo ""
+    echo "启动完成。访问: http://localhost:$TP_PORT"
 }
 
 do_stop() {
-    stop_gunicorn
-    stop_celery
+    stop_service "$PID_DIR/gunicorn.pid"      "gunicorn"
+    stop_service "$PID_DIR/celery-worker.pid" "celery worker"
+    stop_service "$PID_DIR/celery-beat.pid"   "celery beat"
     echo "已停止应用层服务（MySQL/Redis 保持运行）"
 }
 
-# ---- 状态 ----
-
 do_status() {
-    mysql_running          && echo "MySQL:         运行中" || echo "MySQL:         未运行"
-    redis_running          && echo "Redis:         运行中" || echo "Redis:         未运行"
-    gunicorn_running       && echo "gunicorn:      运行中" || echo "gunicorn:      未运行"
-    celery_worker_running  && echo "celery worker: 运行中" || echo "celery worker: 未运行"
-    celery_beat_running    && echo "celery beat:   运行中" || echo "celery beat:   未运行"
-
-    if gunicorn_running; then
-        code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/auth/users/login/ \
-            -X POST -H 'Content-Type: application/json' -d '{"username":"__healthcheck__","password":"x"}')
-        echo "API健康检查:    HTTP $code（400/200 均为正常响应）"
-    fi
+    local rc code
+    echo "应用目录: $TP_APP_DIR（venv: $TP_VENV_DIR）"
+    rc="$(pid_alive_in "$PID_DIR/gunicorn.pid" "$TP_APP_DIR")" || rc=$?
+    case "$rc" in
+        1) echo "gunicorn:      未运行" ;;
+        2) echo "gunicorn:      异常（PID 目录归属不符）" ;;
+        *) echo "gunicorn:      运行中 PID=$rc" ;;
+    esac
+    pid_alive_in "$PID_DIR/celery-worker.pid" "$TP_APP_DIR" >/dev/null 2>&1 \
+        && echo "celery worker: 运行中" || echo "celery worker: 未运行"
+    pid_alive_in "$PID_DIR/celery-beat.pid" "$TP_APP_DIR" >/dev/null 2>&1 \
+        && echo "celery beat:   运行中" || echo "celery beat:   未运行"
+    code="$(health_http)"
+    echo "GET /health/ready/: HTTP ${code:-无响应}"
 }
-
-# ---- 入口 ----
 
 case "${1:-}" in
     start)   do_start ;;

@@ -6,7 +6,7 @@ import re
 
 from django.db import models
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 User = get_user_model()
 
@@ -116,22 +116,26 @@ class TestCase(models.Model):
 
         module 同时会写入对象（避免调用方漏传），可被 kwargs 中的同名键覆盖。
         """
-        if case_number:
+        explicit_number = bool(case_number)
+        if explicit_number:
             cls.validate_case_number(case_number)
             if cls.objects.filter(case_number=case_number).exists():
                 raise ValueError(f'用例编号已存在: {case_number}')
         else:
             case_number = cls.next_case_number(module)
-        # module作为默认值合入kwargs（调用方未显式传module时保证字段有值）
         kwargs.setdefault('module', module or 'MOD')
-        # 唯一索引兜底并发竞态：冲突时重试一次自增分配
+        # 用独立保存点处理唯一约束冲突，不破坏调用者的事务。
         try:
-            return cls.objects.create(case_number=case_number, **kwargs)
+            with transaction.atomic():
+                return cls.objects.create(case_number=case_number, **kwargs)
         except IntegrityError:
-            if case_number is None:
+            if explicit_number:
+                if cls.objects.filter(case_number=case_number).exists():
+                    raise ValueError(f'用例编号已存在: {case_number}')
                 raise
             case_number = cls.next_case_number(module)
-            return cls.objects.create(case_number=case_number, **kwargs)
+            with transaction.atomic():
+                return cls.objects.create(case_number=case_number, **kwargs)
 
 # 基础配置模型（模块字典）延迟导入避免循环——放在文件尾部
 from .dict_models import Module  # noqa: E402,F401

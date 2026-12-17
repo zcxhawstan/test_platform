@@ -66,25 +66,25 @@ class TestPlanSerializer(serializers.ModelSerializer):
         return None
 
     def get_cases_count(self, obj):
-        return obj.plan_cases.count()
+        return obj.total_cases if hasattr(obj, 'total_cases') else obj.plan_cases.count()
 
     def get_manual_count(self, obj):
-        return obj.plan_cases.filter(case_type='manual').count()
+        return obj.total_manual if hasattr(obj, 'total_manual') else obj.plan_cases.filter(case_type='manual').count()
 
     def get_automation_count(self, obj):
-        return obj.plan_cases.filter(case_type='automation').count()
+        return obj.total_automation if hasattr(obj, 'total_automation') else obj.plan_cases.filter(case_type='automation').count()
 
     def get_passed_count(self, obj):
-        return obj.plan_cases.filter(execution_status='passed').count()
+        return obj.total_passed if hasattr(obj, 'total_passed') else obj.plan_cases.filter(execution_status='passed').count()
 
     def get_failed_count(self, obj):
-        return obj.plan_cases.filter(execution_status='failed').count()
+        return obj.total_failed if hasattr(obj, 'total_failed') else obj.plan_cases.filter(execution_status='failed').count()
 
     def get_not_run_count(self, obj):
-        return obj.plan_cases.filter(execution_status='not_run').count()
+        return obj.total_not_run if hasattr(obj, 'total_not_run') else obj.plan_cases.filter(execution_status='not_run').count()
 
     def get_running_count(self, obj):
-        return obj.plan_cases.filter(execution_status='running').count()
+        return obj.total_running if hasattr(obj, 'total_running') else obj.plan_cases.filter(execution_status='running').count()
 
     def create(self, validated_data):
         validated_data['created_by'] = self.context['request'].user

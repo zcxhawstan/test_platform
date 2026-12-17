@@ -58,14 +58,14 @@ class TestApiTestCaseCRUD:
 @pytest.mark.django_db
 class TestApiTestExecution:
     
-    @patch('api_test.services.requests.get')
-    def test_execute_get_request_success(self, mock_get, authenticated_client, api_test_case_data):
+    @patch('api_test.services.requests.request')
+    def test_execute_get_request_success(self, mock_request, authenticated_client, api_test_case_data):
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.headers = {'Content-Type': 'application/json'}
         mock_response.json.return_value = {'status': 'success'}
         mock_response.text = '{"status": "success"}'
-        mock_get.return_value = mock_response
+        mock_request.return_value = mock_response
         
         create_response = authenticated_client.post('/api/apitest/cases/', api_test_case_data, format='json')
         case_id = create_response.data['data']['id']
@@ -74,14 +74,14 @@ class TestApiTestExecution:
         assert response.status_code == 200
         assert response.data['data']['status'] == 'passed'
     
-    @patch('api_test.services.requests.get')
-    def test_execute_request_failed_status(self, mock_get, authenticated_client, api_test_case_data):
+    @patch('api_test.services.requests.request')
+    def test_execute_request_failed_status(self, mock_request, authenticated_client, api_test_case_data):
         mock_response = Mock()
         mock_response.status_code = 404
         mock_response.headers = {'Content-Type': 'application/json'}
         mock_response.json.return_value = {'error': 'Not found'}
         mock_response.text = '{"error": "Not found"}'
-        mock_get.return_value = mock_response
+        mock_request.return_value = mock_response
         
         create_response = authenticated_client.post('/api/apitest/cases/', api_test_case_data, format='json')
         case_id = create_response.data['data']['id']
@@ -90,9 +90,9 @@ class TestApiTestExecution:
         assert response.status_code == 200
         assert response.data['data']['status'] == 'failed'
     
-    @patch('api_test.services.requests.get')
-    def test_execute_request_error(self, mock_get, authenticated_client, api_test_case_data):
-        mock_get.side_effect = Exception('Connection error')
+    @patch('api_test.services.requests.request')
+    def test_execute_request_error(self, mock_request, authenticated_client, api_test_case_data):
+        mock_request.side_effect = Exception('Connection error')
         
         create_response = authenticated_client.post('/api/apitest/cases/', api_test_case_data, format='json')
         case_id = create_response.data['data']['id']

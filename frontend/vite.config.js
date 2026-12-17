@@ -12,7 +12,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': {
+      // 仅匹配'/api/'前缀；裸'/api'不代理（后端无此路由，避免/apitest等前端路由被误转发到8000）
+      '/api/': {
         target: 'http://localhost:8000',
         changeOrigin: true
       },

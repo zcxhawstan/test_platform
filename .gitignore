@@ -241,3 +241,8 @@ automation/local_repos/
 # 本地执行产物
 result_*/
 junit_*.xml
+
+# 隔离工作区与 CI 运行产物
+.claude/worktrees/
+release-bundle/
+test-results/

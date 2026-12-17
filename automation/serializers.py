@@ -112,33 +112,6 @@ class AutomationTaskSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'status', 'created_by', 'created_at', 'updated_at']
 
 
-class WebhookConfigSerializer(serializers.ModelSerializer):
-    """Webhook配置序列化器"""
-    # secret只写不读：列表不回显密钥
-    secret = serializers.CharField(write_only=True)
-    task_count = serializers.SerializerMethodField()
-
-    class Meta:
-        model = WebhookConfig
-        fields = ['id', 'name', 'repo_url', 'platform', 'secret', 'branch_filter',
-                  'on_push', 'on_pull_request', 'enabled', 'task_count',
-                  'created_at', 'updated_at']
-        read_only_fields = ['id', 'created_at', 'updated_at']
-
-    def get_task_count(self, obj):
-        return obj.tasks.count()
-
-
-class WebhookDeliverySerializer(serializers.ModelSerializer):
-    """Webhook投递记录序列化器"""
-    config_name = serializers.CharField(source='config.name', read_only=True)
-
-    class Meta:
-        model = WebhookDelivery
-        fields = ['id', 'config', 'config_name', 'event', 'status', 'commit_sha',
-                  'branch', 'pr_number', 'triggered_tasks', 'detail', 'created_at']
-
-
 class UserSerializer(serializers.ModelSerializer):
     """用户序列化器"""
     class Meta:

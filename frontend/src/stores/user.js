@@ -17,56 +17,54 @@ export const useUserStore = defineStore('user', {
   actions: {
     async login(credentials) {
       const res = await loginApi(credentials)
-      console.log('登录响应:', res)
-      console.log('用户信息:', res.data.user)
       this.token = res.data.token
       this.user = res.data.user
       localStorage.setItem('token', this.token)
       localStorage.setItem('user', JSON.stringify(this.user))
-      console.log('存储的用户信息:', JSON.parse(localStorage.getItem('user')))
       return res
     },
-    
+
     async register(credentials) {
       const res = await registerApi(credentials)
-      console.log('注册响应:', res)
       return res
     },
     
+    clearSession() {
+      this.token = ''
+      this.user = {}
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+    },
+
     async logout() {
       try {
         await logoutApi()
       } finally {
-        this.token = ''
-        this.user = {}
-        localStorage.removeItem('token')
-        localStorage.removeItem('user')
+        this.clearSession()
       }
     },
     
     async fetchProfile() {
-      try {
-        const res = await getProfile()
-        this.user = res.data
-        localStorage.setItem('user', JSON.stringify(this.user))
-        return res
-      } catch (error) {
-        // 如果获取个人信息失败，说明token无效，清除登录状态
-        this.logout()
-        router.push('/login')
-        throw error
-      }
+      const res = await getProfile()
+      this.user = res.data
+      localStorage.setItem('user', JSON.stringify(this.user))
+      return res
     },
-    
+
     async validateToken() {
       if (!this.token) {
         return false
       }
-      
+
       try {
         await this.fetchProfile()
         return true
       } catch (error) {
+        // 401=token失效，清除登录状态；网络错误不误杀本地会话
+        if (error.response && error.response.status === 401) {
+          this.clearSession()
+          await router.replace('/login')
+        }
         return false
       }
     }
