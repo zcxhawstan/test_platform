@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ClaudeCodeTabState">
+    <option name="tabSessions">
+      <map>
+        <entry key="0">
+          <value>
+            <TabSessionState>
+              <option name="projectPath" value="C:\MyProject\test_platform" />
+              <option name="provider" value="claude" />
+              <option name="sessionId" value="7302e89b-95d6-4a59-8133-7827e5d8fdbc" />
+              <option name="cwd" value="C:\MyProject\test_platform" />
+              <option name="model" value="claude-opus-5[1m]" />
+              <option name="permissionMode" value="bypassPermissions" />
+              <option name="reasoningEffort" value="high" />
+              <option name="claudeSupplierId" value="__local_settings_json__" />
+              <option name="codexSupplierId" value="__codex_cli_login__" />
+              <option name="ompApprovalMode" value="" />
+              <option name="reviewTargetId" value="eb1b1a0e-67b4-41a5-8f53-b22b6c784846" />
+            </TabSessionState>
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+</project>

@@ -1,0 +1,3 @@
+1. 真实模板导入: count=0 errors=[{'row': 2, 'reason': '用例编号已存在: TC-LANE-001'}, {'row': 3, 'reason': '用例编号已存在: TC-LANE-002'}, {'row': 4, 'reason': '用例编号已存在: TC-LANE-003'}]
+2. 按P1过滤: 1条 -> [('TC-LANE-003', 'P1')]
+3. 统计: {'total': 3, 'draft': 3, 'active': 0, 'archived': 0, 'p1_priority': 1, 'p0_priority': 0}

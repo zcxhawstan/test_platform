@@ -214,7 +214,11 @@ const handleRegisterSubmit = async () => {
 
 .right-form {
   width: 400px;
-  background: white;
+  background: rgba(255, 255, 255, 0.55);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border-left: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: -8px 0 32px rgba(15, 23, 42, 0.08);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -223,6 +227,13 @@ const handleRegisterSubmit = async () => {
 
 .login-card {
   width: 100%;
+  padding: 32px 28px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.55);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 .card-header {
@@ -251,9 +262,11 @@ const handleRegisterSubmit = async () => {
 .form-input {
   width: 100%;
   border-radius: 8px;
-  border: 1px solid #e0e0e0;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.6);
   padding: 12px 15px;
   font-size: 14px;
+  transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
 
 .form-input:focus {

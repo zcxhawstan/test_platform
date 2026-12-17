@@ -7,9 +7,9 @@
       <el-menu
         :default-active="activeMenu"
         router
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409EFF"
+        background-color="transparent"
+        text-color="#cbd5e1"
+        active-text-color="#ffffff"
       >
         <el-menu-item index="/dashboard">
           <el-icon><ElIcons.HomeFilled /></el-icon>
@@ -162,8 +162,40 @@ const handleLogout = async () => {
 }
 
 .el-aside {
-  background-color: #304156;
+  background: rgba(30, 41, 59, 0.72);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
   overflow-x: hidden;
+}
+
+/* 菜单项风格：透明底 + 玻璃高亮 */
+.el-aside :deep(.el-menu) {
+  background: transparent;
+  border-right: none;
+}
+
+.el-aside :deep(.el-menu-item),
+.el-aside :deep(.el-sub-menu__title) {
+  margin: 2px 8px;
+  border-radius: 10px;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.el-aside :deep(.el-menu-item:hover),
+.el-aside :deep(.el-sub-menu__title:hover) {
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+}
+
+.el-aside :deep(.el-menu-item.is-active) {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.el-aside :deep(.el-sub-menu .el-menu) {
+  background: transparent;
 }
 
 .logo {
@@ -171,7 +203,8 @@ const handleLogout = async () => {
   line-height: 50px;
   text-align: center;
   color: #fff;
-  background-color: #2b3a4a;
+  background: rgba(15, 23, 42, 0.35);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .logo h3 {
@@ -180,8 +213,11 @@ const handleLogout = async () => {
 }
 
 .el-header {
-  background-color: #fff;
-  border-bottom: 1px solid #e6e6e6;
+  background: rgba(255, 255, 255, 0.62);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
   display: flex;
   align-items: center;
   padding: 0 20px;
@@ -205,7 +241,7 @@ const handleLogout = async () => {
 }
 
 .el-main {
-  background-color: #f0f2f5;
+  background: transparent;
   padding: 20px;
 }
 </style>

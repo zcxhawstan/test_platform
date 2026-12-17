@@ -1,0 +1,4 @@
+TC-LANE-001 | x1链路宽度训练与协商 | 模块:c2c_sys | 优先级:medium | steps:5 | 创建人:tpl3
+TC-LANE-002 | x2链路宽度训练与协商 | 模块:c2c_sys | 优先级:medium | steps:5 | 创建人:tpl3
+TC-LANE-003 | x4链路宽度训练与LTSSM验证 | 模块:c2c_sys | 优先级:high | steps:3 | 创建人:tpl3
+TC-DEMO-001 | 示例：验证登录功能 | 模块:c2c_sys | 优先级:medium | steps:3 | 创建人:tpl3

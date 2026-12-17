@@ -23,4 +23,15 @@ html, body, #app {
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
+
+/* 页面底层渐变背景：供玻璃卡片透出 */
+body {
+  background-color: #e8ecf5;
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(129, 140, 248, 0.35), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.30), transparent 45%),
+    radial-gradient(circle at 72% 12%, rgba(244, 114, 182, 0.18), transparent 38%),
+    linear-gradient(135deg, #eef2fb 0%, #e3e9f7 45%, #e8eef8 100%);
+  background-attachment: fixed;
+}
 </style>

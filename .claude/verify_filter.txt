@@ -1,0 +1,2 @@
+plan_mode=automation过滤: PASS（1条）
+search=mixed搜索: PASS（1条）

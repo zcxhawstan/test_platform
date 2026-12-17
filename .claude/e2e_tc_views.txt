@@ -1,0 +1,5 @@
+1. V1版本内新建: TC-SB_E2E-001
+2. V1从基线导入: created=1
+3. V2从V1同步: created=2
+4. V1基线统计: {'total': 2, 'not_run': 2, 'passed': 0, 'failed': 0, 'blocked': 0}
+5. V2基线统计: {'total': 2, 'not_run': 2, 'passed': 0, 'failed': 0, 'blocked': 0}

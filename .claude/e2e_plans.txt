@@ -1,0 +1,4 @@
+1. 编排手动用例: {'count': 1}
+2. 计划统计: {'total': 1, 'manual_total': 1, 'automation_total': 0, 'not_run': 0, 'running': 0, 'passed': 1, 'failed': 0, 'blocked': 0, 'skipped': 0, 'manual_passed': 1, 'automation_passed': 0, 'executed': 1, 'pass_rate': 100.0}
+3. 报告: 计划[混合执行计划] 通过率100.0% 明细1条
+   明细[0]: TC-PLN-001 手动 通过 实际结果=人工验证通过

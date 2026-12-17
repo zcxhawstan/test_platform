@@ -1,0 +1,193 @@
+/* ============================================================
+   全站液态玻璃（Glassmorphism）主题
+   在 Element Plus 基础样式之后加载，通过 CSS 变量 + 组件覆盖统一生效
+   强度：中等（约 65% 白色半透明 + blur 16px）
+   ============================================================ */
+
+:root {
+  /* ---- 玻璃基础参数 ---- */
+  --glass-bg: rgba(255, 255, 255, 0.65);
+  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --glass-bg-soft: rgba(255, 255, 255, 0.45);
+  --glass-blur: 16px;
+  --glass-saturate: 160%;
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-border-outer: rgba(148, 163, 184, 0.28);
+  --glass-shadow: 0 8px 32px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --glass-radius: 14px;
+
+  /* ---- 覆盖 Element Plus 变量 ---- */
+  --el-bg-color: rgba(255, 255, 255, 0.65);
+  --el-bg-color-page: transparent;
+  --el-bg-color-overlay: rgba(255, 255, 255, 0.82);
+  --el-fill-color-blank: rgba(255, 255, 255, 0.55);
+  --el-fill-color-light: rgba(241, 245, 249, 0.55);
+  --el-fill-color-lighter: rgba(248, 250, 252, 0.45);
+  --el-fill-color: rgba(241, 245, 249, 0.6);
+  --el-border-color: rgba(148, 163, 184, 0.45);
+  --el-border-color-light: rgba(148, 163, 184, 0.35);
+  --el-border-color-lighter: rgba(148, 163, 184, 0.25);
+  --el-border-color-extra-light: rgba(148, 163, 184, 0.18);
+  --el-mask-color: rgba(15, 23, 42, 0.35);
+  --el-mask-color-extra-light: rgba(15, 23, 42, 0.18);
+}
+
+/* ---- 玻璃面板工具类 ---- */
+.glass-panel {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  border-radius: var(--glass-radius);
+}
+
+/* ============================================================
+   卡片
+   ============================================================ */
+.el-card {
+  --el-card-bg-color: transparent;
+  --el-card-border-color: var(--glass-border);
+  --el-card-border-radius: var(--glass-radius);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color: var(--el-text-color-primary);
+}
+
+.el-card__header {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.el-card.is-never-shadow {
+  box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* ============================================================
+   表格：与卡片融合，表头/行保持通透
+   ============================================================ */
+.el-table {
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: rgba(255, 255, 255, 0.28);
+  --el-table-header-text-color: var(--el-text-color-secondary);
+  --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.35);
+  --el-table-border-color: rgba(148, 163, 184, 0.25);
+  --el-table-expanded-cell-bg-color: transparent;
+  background-color: transparent;
+}
+
+.el-table__expanded-cell,
+.el-table__body,
+.el-table__header {
+  background-color: transparent;
+}
+
+/* 固定列需要独立底色，避免透出下层内容导致重影 */
+.el-table .el-table-fixed-column--left,
+.el-table .el-table-fixed-column--right {
+  background-color: rgba(255, 255, 255, 0.5);
+}
+.el-table__header .el-table-fixed-column--left,
+.el-table__header .el-table-fixed-column--right {
+  background-color: rgba(248, 250, 252, 0.55);
+}
+
+/* ============================================================
+   对话框 / 消息盒：玻璃浮层
+   ============================================================ */
+.el-dialog {
+  --el-dialog-bg-color: transparent;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-saturate));
+  backdrop-filter: blur(20px) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--glass-radius);
+  box-shadow: 0 16px 48px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.el-dialog__header {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  padding-bottom: 12px;
+}
+
+.el-dialog__footer {
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  padding-top: 12px;
+}
+
+.el-message-box {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-saturate));
+  backdrop-filter: blur(20px) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--glass-radius);
+}
+
+/* ============================================================
+   浮层：下拉菜单、选择器面板、气泡、提示
+   ============================================================ */
+.el-popper.is-light {
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--glass-saturate));
+  backdrop-filter: blur(18px) saturate(var(--glass-saturate));
+  box-shadow: 0 10px 32px rgba(15, 23, 42, 0.14);
+}
+
+.el-select-dropdown__item.is-hovering,
+.el-dropdown-menu__item:not(.is-disabled):hover {
+  background-color: rgba(255, 255, 255, 0.45);
+}
+
+/* ============================================================
+   表单控件：半透明底
+   ============================================================ */
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  background-color: var(--glass-bg-soft);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.35) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  background-color: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 0 1px var(--el-color-primary) inset;
+}
+
+/* ============================================================
+   Tabs
+   ============================================================ */
+.el-tabs__nav-wrap::after {
+  background-color: rgba(148, 163, 184, 0.25);
+}
+
+/* 标签页内的卡片已由 .el-card 全局样式处理 */
+.el-tabs__content {
+  overflow: visible;
+}
+
+/* ============================================================
+   Alert / 其他浅色块
+   ============================================================ */
+.el-alert--info.is-light {
+  background-color: rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+/* ============================================================
+   降级：不支持 backdrop-filter 时提高不透明度保证可读
+   ============================================================ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-panel,
+  .el-card,
+  .el-dialog,
+  .el-message-box,
+  .el-popper.is-light {
+    background: rgba(255, 255, 255, 0.94);
+  }
+}

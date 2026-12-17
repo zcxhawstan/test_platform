@@ -344,7 +344,7 @@ import {
   executePlan, syncPlanResults, getPlanStatistics, getPlanReport
 } from '@/api/testplan'
 import { getTestCaseList } from '@/api/testcase'
-import { getProductTree, getTaskList } from '@/api/products'
+import { getProductTree } from '@/api/products'
 import { getTaskList as getAutoTaskList } from '@/api/automation'
 
 const loading = ref(false)

@@ -22,7 +22,7 @@ from .serializers import TestCaseSerializer, TestCaseImportSerializer
 
 logger = logging.getLogger(__name__)
 
-# 导入模板列（与 demon/测试用例导入模板.xlsx 对齐）
+# 导入模板列（与 demo/测试用例导入模板.xlsx 对齐）
 IMPORT_COLUMNS = ['模块', '用例编号', '用例名称', '用例说明', '前置条件', '优先级', '测试步骤', '预期结果', '测试数据来源']
 
 # 优先级归一：直接P0-P3，同时兼容历史中文写法（低/中/高/紧急）
@@ -106,7 +106,7 @@ class TestCaseViewSet(viewsets.ModelViewSet):
     # ------------------------------------------------------------------
     @action(detail=False, methods=['get'])
     def import_template(self, request):
-        """下载导入模板（结构与示例对齐 demon/测试用例导入模板.xlsx）"""
+        """下载导入模板（结构与示例对齐 demo/测试用例导入模板.xlsx）"""
         wb = Workbook()
         ws = wb.active
         ws.title = '测试用例'
