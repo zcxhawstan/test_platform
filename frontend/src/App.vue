@@ -21,17 +21,21 @@ const locale = ref(zhCn)
 html, body, #app {
   width: 100%;
   height: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  color: #101a2c;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* 页面底层渐变背景：供玻璃卡片透出 */
+/* 柔和的水色背景衬托玻璃边缘，数据区保持清晰。 */
 body {
-  background-color: #e8ecf5;
+  background-color: #eaf3f6;
   background-image:
-    radial-gradient(circle at 12% 18%, rgba(129, 140, 248, 0.35), transparent 42%),
-    radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.30), transparent 45%),
-    radial-gradient(circle at 72% 12%, rgba(244, 114, 182, 0.18), transparent 38%),
-    linear-gradient(135deg, #eef2fb 0%, #e3e9f7 45%, #e8eef8 100%);
+    radial-gradient(ellipse at 2% 0%, rgba(119, 188, 211, 0.28), transparent 48%),
+    radial-gradient(ellipse at 100% 95%, rgba(167, 211, 222, 0.34), transparent 52%),
+    linear-gradient(125deg, #e4eff4, #f4f8fa 55%, #e7f1f4);
   background-attachment: fixed;
 }
 </style>
